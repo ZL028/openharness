@@ -1,5 +1,7 @@
 # OpenHarness
 
+[![CI](https://github.com/ZL028/openharness/actions/workflows/ci.yml/badge.svg)](https://github.com/ZL028/openharness/actions/workflows/ci.yml) [![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE) ![Node](https://img.shields.io/badge/node-%3E%3D24-green.svg)
+
 一个在你电脑上干活的通用智能体：读写文件、执行命令、搜索代码、调用 MCP 工具，把任务从头做到尾。由 DeepSeek 驱动，Windows 优先。
 
 > 状态：P4（智能体内核 + 命令行 + Web 界面 + 浏览器与 Windows 桌面操作 + 程序化工具调用 / 长任务 / 后台任务 / 统计）。
@@ -112,6 +114,8 @@ API Key 也可以放在 `~/.openharness/.env`。会话保存在 `~/.openharness/
 确认时可选"允许一次"、"本会话内始终允许"（按命令前缀记忆，如 `npm test`）或"拒绝"（可附理由，理由会反馈给模型）。非交互环境默认 `--approval never`：需要确认的操作直接拒绝。计划模式在此之上只放行只读操作。
 
 ## 架构
+
+设计决策与原理详见 [docs/architecture.md](docs/architecture.md)。
 
 ```
 apps/web            Web 客户端：React 19、Zustand + Immer、CSS Modules、micromark + shiki、xterm.js

@@ -2,7 +2,8 @@ import { afterAll, describe, expect, it } from 'vitest'
 import { DesktopHelper, desktopTools } from '../src/index.ts'
 
 // Read-only checks only: tests must never click or type on the developer's desktop.
-describe.skipIf(process.platform !== 'win32')('desktop helper (Windows)', () => {
+// CI runners have no interactive desktop session, so these run locally only.
+describe.skipIf(process.platform !== 'win32' || Boolean(process.env.CI))('desktop helper (Windows)', () => {
   const helper = new DesktopHelper()
   afterAll(() => helper.dispose())
 
