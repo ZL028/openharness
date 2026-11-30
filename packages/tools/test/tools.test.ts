@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { ToolContext, ToolDefinition, ToolResult } from '@openharness/core'
 import { beforeEach, describe, expect, it } from 'vitest'
-import { createShellTool, detectShell, editTool, globTool, grepTool, readTool, writeTool } from '../src/index.ts'
+import { createShellTool, detectShell, editTool, globTool, grepTool, JobManager, jobTools, readTool, writeTool } from '../src/index.ts'
 
 let dir: string
 let context: ToolContext
@@ -15,7 +15,7 @@ beforeEach(() => {
     sessionId: 's',
     callId: 'c',
     signal: new AbortController().signal,
-    agent: { depth: 0, planMode: false, exitPlanMode() {}, spawnSubagent: () => Promise.reject(new Error('not available')) },
+    agent: { depth: 0, planMode: false, exitPlanMode() {}, spawnSubagent: () => Promise.reject(new Error('not available')), callTool: () => Promise.reject(new Error('not available')), goal: undefined, setGoal() {} },
   }
 })
 
@@ -109,6 +109,22 @@ describe('shell', () => {
     const result = await run(tool, { command: 'exit 3' })
     expect(result.isError).toBe(true)
     expect(text(result)).toContain('Exit code: 3')
+  })
+
+  it('runs background jobs, reports their output and completion', async () => {
+    const jobs = new JobManager()
+    const exited = new Promise<number | null>((resolve) => {
+      jobs.onExit = (job) => resolve(job.exitCode)
+    })
+    const background = createShellTool(shell, jobs)
+    const started = await run(background, { command: 'node -e "console.log(\'job-output\')"', run_in_background: true })
+    expect(text(started)).toContain('Started background job job1')
+    expect(await exited).toBe(0)
+    const [output, , list] = jobTools(jobs)
+    expect(text(await run(output!, { id: 'job1' }))).toContain('job-output')
+    expect(text(await run(output!, { id: 'job1' }))).toContain('(no new output)')
+    expect(text(await run(list!, {}))).toContain('exited 0')
+    jobs.dispose()
   })
 
   it('kills commands that exceed the timeout', async () => {

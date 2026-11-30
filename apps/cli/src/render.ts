@@ -54,6 +54,13 @@ export class TerminalRenderer {
       case 'compaction':
         this.notice(styleText('gray', `上下文已压缩（${event.trigger === 'auto' ? '自动' : '手动'}），摘要 ${event.summary.length} 字`))
         break
+      case 'notice':
+        this.notice(styleText('cyan', `通知：${event.text}`))
+        break
+      case 'goal':
+        if (event.status === 'active') this.notice(styleText('magenta', `── 目标第 ${event.round} 轮 ── ${truncate(event.objective, 100)}`))
+        else this.notice(styleText(event.status === 'complete' ? 'green' : 'yellow', `目标${event.status === 'complete' ? '已完成' : '受阻'}：${event.summary ?? ''}`))
+        break
       case 'step_retry':
         this.notice(styleText('yellow', `模型输出中断，正在重试（第 ${event.attempt} 次）：${event.error}`))
         break

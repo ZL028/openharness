@@ -13,7 +13,7 @@ describe.skipIf(process.platform !== 'win32')('desktop helper (Windows)', () => 
 
   it('lists windows and captures a downscaled screenshot', async () => {
     const tools = desktopTools(helper)
-    const context = { cwd: '.', sessionId: 's', callId: 'c', signal: new AbortController().signal, agent: { depth: 0, planMode: false, exitPlanMode() {}, spawnSubagent: () => Promise.reject(new Error('n/a')) } }
+    const context = { cwd: '.', sessionId: 's', callId: 'c', signal: new AbortController().signal, agent: { depth: 0, planMode: false, exitPlanMode() {}, spawnSubagent: () => Promise.reject(new Error('n/a')), callTool: () => Promise.reject(new Error('n/a')), goal: undefined, setGoal() {} } }
     const list = await tools[0]!.execute({}, context)
     expect(String(list.content)).toMatch(/^handle \| process \| title/)
 

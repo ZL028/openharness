@@ -56,4 +56,19 @@ The subagent sees none of this conversation: write a complete prompt with all ne
   },
 })
 
-export const agentTools: ToolDefinition[] = [subagentTool, exitPlanModeTool] as ToolDefinition[]
+export const updateGoalTool = defineTool({
+  name: 'update_goal',
+  description: 'Report the outcome of the active long-running goal (only when a goal is active): "complete" once the objective is fully achieved and verified, or "blocked" when you cannot continue without the user. Include a concise summary.',
+  schema: z.object({
+    status: z.enum(['complete', 'blocked']),
+    summary: z.string().min(1),
+  }),
+  availableToSubagents: false,
+  async execute(input, context) {
+    if (!context.agent.goal) return { content: 'No goal is active in this session; just answer normally.', isError: true }
+    context.agent.setGoal(input.status, input.summary)
+    return { content: input.status === 'complete' ? 'Goal marked complete. End with a short summary for the user.' : 'Goal marked blocked. Tell the user exactly what you need from them.' }
+  },
+})
+
+export const agentTools: ToolDefinition[] = [subagentTool, exitPlanModeTool, updateGoalTool] as ToolDefinition[]

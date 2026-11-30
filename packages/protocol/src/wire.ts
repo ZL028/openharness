@@ -32,6 +32,8 @@ export type WireEvent =
   | { type: 'compaction_start'; tokensBefore: number }
   | { type: 'compaction'; trigger: 'auto' | 'manual'; tokensBefore: number; summary: string }
   | { type: 'subagent'; callId: string; sessionId: string; event: WireEvent }
+  | { type: 'notice'; text: string }
+  | { type: 'goal'; objective: string; status: 'active' | 'complete' | 'blocked'; round: number; summary?: string }
   | { type: 'turn_end'; turn: number; reason: TurnEndReasonName; usage: WireUsage; error?: string }
 
 export interface SessionStatus {

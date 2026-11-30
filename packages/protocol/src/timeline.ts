@@ -110,6 +110,18 @@ function applyTo(state: Timeline, items: TimelineItem[], event: WireEvent, root:
       break
     case 'compaction_start':
       break
+    case 'notice':
+      items.push({ kind: 'notice', id: id(), tone: 'info', text: event.text })
+      break
+    case 'goal':
+      if (!root) break
+      items.push({
+        kind: 'notice',
+        id: id(),
+        tone: event.status === 'blocked' ? 'warn' : 'plan',
+        text: event.status === 'active' ? `目标第 ${event.round} 轮：${event.objective}` : `目标${event.status === 'complete' ? '已完成' : '受阻'}：${event.summary ?? ''}`,
+      })
+      break
     case 'compaction':
       items.push({ kind: 'notice', id: id(), tone: 'info', text: `上下文已${event.trigger === 'auto' ? '自动' : '手动'}压缩（压缩前约 ${event.tokensBefore} tokens）` })
       break

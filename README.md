@@ -2,11 +2,14 @@
 
 一个在你电脑上干活的通用智能体：读写文件、执行命令、搜索代码、调用 MCP 工具，把任务从头做到尾。由 DeepSeek 驱动，Windows 优先。
 
-> 状态：P3（智能体内核 + 命令行 + Web 界面 + 浏览器与 Windows 桌面操作）。
+> 状态：P4（智能体内核 + 命令行 + Web 界面 + 浏览器与 Windows 桌面操作 + 程序化工具调用 / 长任务 / 后台任务 / 统计）。
 
 ## 特性
 
-- **浏览器操作**（`--browser`）：内置 [Playwright MCP](https://github.com/microsoft/playwright-mcp)，Windows 上直接使用系统自带的 Edge，无需额外下载浏览器；模型基于页面无障碍快照点击、输入、导航，也能截图。
+- **程序化工具调用 `run_code`**：模型写一段 JavaScript，在一次调用里循环、串联多个工具（如 glob 后逐个 read 再汇总），中间结果不进上下文。程序在开启 Node 权限模型（`--permission`）的独立子进程中运行，无法直接读写文件或启动进程；所有副作用都经过工具管线和审批。实测一个程序完成 43 次工具调用，只消耗约 1.5 万输入 token。
+- **长任务目标**（`--goal` / `/goal`）：外层循环按轮次推进，模型用 `update_goal` 标记完成或受阻；有轮数上限。
+- **后台任务**：命令可 `run_in_background`，用 `job_output` / `job_kill` / `job_list` 管理；任务结束时自动通知模型。适合开发服务器、监听进程、长时间构建。
+- **统计**（`openharness stats`）：从事件日志计算轮次、token、缓存命中率、估算费用（含- **浏览器操作**（`--browser`）：内置 [Playwright MCP](https://github.com/microsoft/playwright-mcp)，Windows 上直接使用系统自带的 Edge，无需额外下载浏览器；模型基于页面无障碍快照点击、输入、导航，也能截图。
 - **Windows 桌面操作**（`--desktop`）：`desktop_windows` / `desktop_inspect` / `desktop_screenshot` / `desktop_click` / `desktop_type` / `desktop_key` / `desktop_launch`。以 UI 自动化（无障碍树）为主、截图（DeepSeek 视觉）兜底；读取类免审批，操作类需要审批（完全放开模式除外）。辅助进程基于 Windows 自带的 PowerShell 5.1 与 .NET Framework，无需安装任何东西；中文等非 ASCII 文本通过剪贴板粘贴（避开输入法干扰），粘贴后恢复原剪贴板。
 - **截图卸载**：上下文里的图片超过 8 张时，批量把较早的截图替换为占位文字、只保留最新 4 张，既控制 token，又让缓存前缀很少变化。
 
@@ -47,6 +50,10 @@ pnpm oh run "统计当前目录下各类文件的数量"
 pnpm oh run --browser "打开 https://example.com 并总结页面内容"
 pnpm oh chat --desktop
 pnpm web --browser --desktop
+
+# 长任务：自动多轮推进直到完成；查看统计
+pnpm oh run --goal --max-rounds 5 -C D:\projects\demo "把所有单元测试修到通过"
+pnpm oh stats --all
 
 # 先出计划、批准后再改
 pnpm oh run --plan -C D:\projects\demo "把日志模块换成结构化日志"
@@ -148,7 +155,7 @@ pnpm dev:web
 - [x] P1 计划（todo / 计划模式）、子智能体、上下文压缩、MCP、录制回放测试
 - [x] P2 Web 界面（WebSocket + JSON-RPC，React 19）
 - [x] P3 浏览器（Playwright MCP）与 Windows 桌面操作
-- [ ] P4 `run_code`、长任务外层循环、后台与定时任务、OpenTelemetry
+- [x] P4 `run_code`、长任务外层循环、后台任务、会话统计（定时任务与 OpenTelemetry 导出待做）
 - [ ] P5 Electron 桌面版、文档站
 
 ## 致谢

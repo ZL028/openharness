@@ -40,7 +40,7 @@ const context = (): ToolContext => ({
   sessionId: 's',
   callId: 'c',
   signal: new AbortController().signal,
-  agent: { depth: 0, planMode: false, exitPlanMode() {}, spawnSubagent: () => Promise.reject(new Error('n/a')) },
+  agent: { depth: 0, planMode: false, exitPlanMode() {}, spawnSubagent: () => Promise.reject(new Error('n/a')), callTool: () => Promise.reject(new Error('n/a')), goal: undefined, setGoal() {} },
 })
 
 describe('McpManager', () => {

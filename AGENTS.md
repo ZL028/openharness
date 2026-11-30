@@ -35,6 +35,7 @@ On Windows use PowerShell; `bash` may point to an unusable WSL.
 - Keep the request prefix stable: never change the system prompt or tool list within a session; append dynamic context at the end.
 - Every assistant `tool_use` must get exactly one `tool_result`, including on cancel or error.
 - Permission checks fail closed.
+- `run_code` programs run in a `node --permission` child (read access to the runner file only); keep every side effect behind `agent.callTool` so approvals apply.
 - The web RPC socket must stay token- and Origin-checked; never expose agent control without both.
 - History and live updates must render through the same `applyEvent` reducer: add new UI-visible events to `WireEvent`, `toWire` and `snapshotEvents` together.
 - Mode changes (plan mode, etc.) are announced with a `source: 'system'` user message, never by editing the system prompt.

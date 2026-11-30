@@ -1,6 +1,7 @@
 import { spawnSync } from 'node:child_process'
 import { defineTool, type ToolDefinition } from '@openharness/core'
 import { z } from 'zod'
+import type { JobManager } from './jobs.ts'
 import { runProcess } from './process.ts'
 
 const DEFAULT_TIMEOUT_MS = 120_000
@@ -38,22 +39,27 @@ export function shellArgs(shell: ShellInfo, command: string): string[] {
   return ['-NoLogo', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', Buffer.from(script, 'utf16le').toString('base64')]
 }
 
-export function createShellTool(shell: ShellInfo = detectShell()): ToolDefinition {
+export function createShellTool(shell: ShellInfo = detectShell(), jobs?: JobManager): ToolDefinition {
   const dialectHint =
     shell.dialect === 'powershell'
       ? `Commands run in ${shell.executable === 'pwsh.exe' ? 'PowerShell 7' : 'Windows PowerShell 5.1'}. Use PowerShell syntax ($env:NAME, Get-ChildItem, Windows paths). In Windows PowerShell 5.1 chain commands with ';' or 'if ($?) { ... }' rather than '&&'.`
       : 'Commands run in bash.'
   return defineTool({
     name: shell.toolName,
-    description: `Run a shell command and return its combined stdout/stderr and exit code. ${dialectHint} Each call starts a fresh process in the working directory, so state such as cd or variables does not persist between calls. Do not use it to read, search or edit files when read, glob, grep or edit can do the job. Interactive programs are not supported. Default timeout ${DEFAULT_TIMEOUT_MS / 1000}s, maximum ${MAX_TIMEOUT_MS / 1000}s.`,
+    description: `Run a shell command and return its combined stdout/stderr and exit code. ${dialectHint} Each call starts a fresh process in the working directory, so state such as cd or variables does not persist between calls. Do not use it to read, search or edit files when read, glob, grep or edit can do the job. Interactive programs are not supported. Default timeout ${DEFAULT_TIMEOUT_MS / 1000}s, maximum ${MAX_TIMEOUT_MS / 1000}s.${jobs ? ' For long-running processes (dev servers, watchers, long builds) set run_in_background: you get a job id immediately, read output with job_output, stop it with job_kill, and you are notified when it exits.' : ''}`,
     schema: z.object({
       command: z.string().min(1).describe('The command to run'),
       description: z.string().optional().describe('Five to ten words describing what the command does, shown to the user'),
       timeout_ms: z.number().int().min(1000).max(MAX_TIMEOUT_MS).optional(),
+      ...(jobs ? { run_in_background: z.boolean().optional().describe('Start as a background job and return immediately') } : {}),
     }),
     label: (input) => input.command,
     permission: (input) => ({ kind: 'execute', command: input.command, summary: input.description ?? input.command }),
     async execute(input, context) {
+      if (jobs && (input as { run_in_background?: boolean }).run_in_background) {
+        const job = jobs.start(shell.executable, shellArgs(shell, input.command), { cwd: context.cwd, command: input.command })
+        return { content: `Started background job ${job.id} (pid ${job.pid ?? '?'}). Read its output with job_output({ id: "${job.id}" }); stop it with job_kill. You will be notified when it exits.` }
+      }
       const result = await runProcess(shell.executable, shellArgs(shell, input.command), {
         cwd: context.cwd,
         signal: context.signal,

@@ -2,6 +2,7 @@ import { join } from 'node:path'
 import {
   Agent,
   buildSystemPrompt,
+  createRunCodeTool,
   JsonlSessionStore,
   loadProjectInstructions,
   PermissionGate,
@@ -14,7 +15,7 @@ import {
 import { DeepSeekProvider, withRetry, type ModelProvider } from '@openharness/llm'
 import { DesktopHelper, desktopTools } from '@openharness/desktop'
 import { loadMcpConfig, McpManager, type McpServerConfig, type McpServerStatus } from '@openharness/mcp'
-import { builtinTools, detectShell } from '@openharness/tools'
+import { builtinTools, detectShell, JobManager } from '@openharness/tools'
 import { harnessHome, type RunConfig } from './config.ts'
 
 export interface RuntimeOptions {
@@ -85,7 +86,9 @@ export async function createRuntime(options: RuntimeOptions): Promise<Runtime> {
 
   const desktop = config.desktop && process.platform === 'win32' ? new DesktopHelper() : undefined
   const shell = detectShell()
-  const tools: ToolDefinition[] = [...builtinTools(shell), ...(desktop ? desktopTools(desktop) : []), ...mcp.tools()]
+  const jobs = new JobManager()
+  const baseTools: ToolDefinition[] = [...builtinTools(shell, { jobs }), ...(desktop ? desktopTools(desktop) : []), ...mcp.tools()]
+  const tools: ToolDefinition[] = [...baseTools, createRunCodeTool(baseTools.map((t) => t.name))]
   const systemPrompt = buildSystemPrompt({
     cwd,
     platform: process.platform,
@@ -115,6 +118,8 @@ export async function createRuntime(options: RuntimeOptions): Promise<Runtime> {
     ...(options.interaction ? { interaction: options.interaction } : {}),
     ...(options.onEvent ? { onEvent: options.onEvent } : {}),
   })
+  jobs.onExit = (job) =>
+    agent.notify(`Background job ${job.id} (${job.command}) exited with code ${job.exitCode ?? 'unknown'}. Use job_output to read its remaining output.`)
   return {
     agent,
     session,
@@ -122,6 +127,7 @@ export async function createRuntime(options: RuntimeOptions): Promise<Runtime> {
     resumed,
     mcp: { status: mcp.status(), errors: mcpConfig.errors },
     async close() {
+      jobs.dispose()
       desktop?.dispose()
       await mcp.close()
     },

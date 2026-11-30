@@ -2,6 +2,8 @@ import type { AssistantBlock, StopReason, ToolResultContent, Usage, UserBlock } 
 
 export const SESSION_FORMAT_VERSION = 1
 
+export type GoalStatus = 'active' | 'complete' | 'blocked'
+
 export type TurnEndReason = 'completed' | 'cancelled' | 'max_steps' | 'max_tokens' | 'error'
 
 /**
@@ -22,6 +24,7 @@ export type SessionEventBody =
   | { type: 'compaction'; summary: string; tokensBefore: number; trigger: 'auto' | 'manual'; usage: Usage }
   /** Images in events before eforeSeq are replaced by a placeholder in the model-visible history. */
   | { type: 'image_offload'; beforeSeq: number }
+  | { type: 'goal'; objective: string; status: GoalStatus; round: number; summary?: string }
   | { type: 'model_error'; message: string; attempt: number }
   | { type: 'turn_end'; turn: number; reason: TurnEndReason; error?: string }
 

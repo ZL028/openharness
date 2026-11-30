@@ -2,12 +2,12 @@
 import { spawn } from 'node:child_process'
 import { join } from 'node:path'
 import { styleText } from 'node:util'
-import type { PermissionMode } from '@openharness/core'
+import { costWithoutCache, estimateCostUsd, sessionStats, type PermissionMode } from '@openharness/core'
 import { loadMcpConfig, McpManager } from '@openharness/mcp'
 import { Command } from 'commander'
 import { harnessHome, loadEnvFiles, resolveConfig, type CliOptions, type RunConfig } from './config.ts'
 import { askLine, createTerminalApprover, createTerminalInteraction } from './interaction.ts'
-import { TerminalRenderer } from './render.ts'
+import { formatUsage, TerminalRenderer } from './render.ts'
 import { createRuntime, sessionStore, type Runtime } from './runtime.ts'
 import { startWebServer } from './web/server.ts'
 
@@ -19,6 +19,7 @@ interface SessionOptions extends CliOptions {
 const CHAT_HELP = `命令：
   /plan            进入计划模式（只调研，计划经你批准后再执行）
   /plan off        退出计划模式
+  /goal <目标>     长期目标：自动多轮推进直到完成
   /mode <模式>     切换权限模式：read-only | workspace-write | full-access
   /compact [重点]  压缩上下文
   /help            显示帮助
@@ -50,7 +51,9 @@ function withRunOptions(command: Command): Command {
 withRunOptions(program.command('run'))
   .description('无界面执行一个任务，完成后退出')
   .argument('[prompt...]', '任务描述；省略时从标准输入读取')
-  .action(async (parts: string[], options: SessionOptions) => {
+  .option('--goal', '把任务当作长期目标：自动多轮推进，直到模型确认完成或受阻')
+  .option('--max-rounds <n>', '目标模式的最多轮数（默认 10）', '10')
+  .action(async (parts: string[], options: SessionOptions & { goal?: boolean; maxRounds: string }) => {
     const prompt = parts.join(' ').trim() || (process.stdin.isTTY ? '' : (await readStdin()).trim())
     if (!prompt) throw new Error('请提供任务描述，例如：openharness run "列出当前目录的文件"')
     const interactive = Boolean(process.stdin.isTTY && process.stdout.isTTY)
@@ -59,8 +62,14 @@ withRunOptions(program.command('run'))
     const controller = new AbortController()
     setController(controller)
     try {
-      const result = await runtime.agent.runTurn(prompt, { signal: controller.signal })
-      process.exitCode = result.reason === 'completed' ? 0 : 1
+      if (options.goal) {
+        const result = await runtime.agent.runGoal(prompt, { maxRounds: Number(options.maxRounds) || 10, signal: controller.signal })
+        renderer.notice(styleText('gray', `目标结束：${result.status} · ${result.rounds} 轮 · ${formatUsage(result.usage)}`))
+        process.exitCode = result.status === 'complete' ? 0 : 1
+      } else {
+        const result = await runtime.agent.runTurn(prompt, { signal: controller.signal })
+        process.exitCode = result.reason === 'completed' ? 0 : 1
+      }
     } finally {
       await runtime.close()
     }
@@ -107,6 +116,31 @@ program
       console.log(`${styleText('cyan', s.id)}  ${styleText('gray', new Date(s.updatedAt).toLocaleString('zh-CN', { hour12: false }))}  ${s.title || '(无标题)'}`)
       console.log(styleText('gray', `    ${s.cwd}`))
     }
+  })
+
+program
+  .command('stats')
+  .description('会话统计：轮次、token、缓存命中率、估算费用、工具调用与审批')
+  .argument('[sessionId]', '会话 ID（默认最近一次会话）')
+  .option('--all', '汇总全部会话')
+  .action((sessionId: string | undefined, options: { all?: boolean }) => {
+    const store = sessionStore()
+    const ids = options.all ? store.list().map((s) => s.id) : [sessionId ?? store.list()[0]?.id].filter((id): id is string => Boolean(id))
+    if (ids.length === 0) return console.log('还没有会话。')
+    const events = ids.flatMap((id) => store.load(id))
+    const stats = sessionStats(events)
+    const tools = Object.entries(stats.byTool).toSorted(([, a], [, b]) => b.calls - a.calls)
+    const lines = [
+      styleText('bold', options.all ? `全部会话（${ids.length} 个）` : `会话 ${ids[0]}`),
+      `轮次 ${stats.turns} · 模型请求 ${stats.steps} · 模型耗时 ${(stats.modelMs / 1000).toFixed(1)}s · 压缩 ${stats.compactions} 次 · 模型错误 ${stats.modelErrors} 次`,
+      formatUsage(stats.usage),
+      `估算费用（deepseek-flash 高峰价）$${estimateCostUsd(stats.usage).toFixed(4)}，若无缓存为 $${costWithoutCache(stats.usage).toFixed(4)}`,
+      `工具调用 ${stats.toolCalls} 次，失败 ${stats.toolErrors} 次（${stats.toolCalls ? Math.round((stats.toolErrors / stats.toolCalls) * 100) : 0}%）`,
+      ...tools.map(([name, t]) => styleText('gray', `  ${name.padEnd(34)} ${String(t.calls).padStart(4)} 次  失败 ${t.errors}  平均 ${Math.round(t.totalMs / t.calls)}ms`)),
+      `审批：放行 ${stats.approvals.allowed}、拒绝 ${stats.approvals.rejected}（其中询问用户 ${stats.approvals.askedUser} 次）`,
+      `结束原因：${Object.entries(stats.turnsByReason).map(([k, v]) => `${k} ${v}`).join('，') || '无'}`,
+    ]
+    console.log(lines.join('\n'))
   })
 
 program
@@ -177,6 +211,18 @@ async function slashCommand(text: string, runtime: Runtime, renderer: TerminalRe
     case '/plan':
       runtime.agent.setPlanMode(arg !== 'off')
       return
+    case '/goal': {
+      if (!arg) {
+        renderer.notice(styleText('yellow', '用法：/goal <目标描述>'))
+        return
+      }
+      const controller = new AbortController()
+      setController(controller)
+      const result = await runtime.agent.runGoal(arg, { signal: controller.signal })
+      setController(undefined)
+      renderer.notice(styleText('gray', `目标结束：${result.status} · ${result.rounds} 轮 · ${formatUsage(result.usage)}`))
+      return
+    }
     case '/mode':
       if (arg === 'read-only' || arg === 'workspace-write' || arg === 'full-access') {
         runtime.permissions.mode = arg as PermissionMode

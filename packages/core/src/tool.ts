@@ -1,5 +1,6 @@
 import type { ImageBlock, TextBlock, ToolResultContent, ToolSpec, Usage } from '@openharness/llm'
 import { z } from 'zod'
+import type { GoalStatus } from './events.ts'
 import type { Interaction } from './interaction.ts'
 
 export type PermissionRequest =
@@ -28,6 +29,16 @@ export interface AgentHandle {
   readonly planMode: boolean
   exitPlanMode(): void
   spawnSubagent(request: SubagentRequest, signal: AbortSignal): Promise<SubagentResult>
+  /** Runs another tool through the full pipeline (validation, plan mode, approval), e.g. from run_code. */
+  callTool(name: string, input: unknown, signal: AbortSignal): Promise<ToolResult>
+  readonly goal: GoalState | undefined
+  setGoal(status: GoalStatus, summary: string): void
+}
+
+export interface GoalState {
+  objective: string
+  status: GoalStatus
+  summary?: string
 }
 
 export interface ToolContext {

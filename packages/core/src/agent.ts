@@ -17,7 +17,7 @@ import {
 import { PLAN_MODE_DENIED, PLAN_MODE_OFF, PLAN_MODE_ON } from './agent-tools.ts'
 import { isReadOnlyCommand } from './command-safety.ts'
 import { DEFAULT_COMPACTION, summarizeHistory, type CompactionOptions } from './compaction.ts'
-import type { SessionEvent, TurnEndReason } from './events.ts'
+import type { GoalStatus, SessionEvent, TurnEndReason } from './events.ts'
 import { RepeatToolGuard } from './guards.ts'
 import type { Interaction } from './interaction.ts'
 import { limitOutput, type OutputLimits } from './output.ts'
@@ -28,6 +28,7 @@ import {
   isConcurrencySafe,
   toolSpec,
   type AgentHandle,
+  type GoalState,
   type PermissionRequest,
   type SubagentRequest,
   type SubagentResult,
@@ -76,6 +77,8 @@ export type AgentEvent =
   | { type: 'compaction_start'; trigger: 'auto' | 'manual'; tokensBefore: number }
   | { type: 'compaction'; trigger: 'auto' | 'manual'; tokensBefore: number; summary: string }
   | { type: 'subagent_event'; callId: string; description: string; sessionId: string; event: AgentEvent }
+  | { type: 'notice'; text: string }
+  | { type: 'goal'; objective: string; status: GoalStatus; round: number; summary?: string }
   | { type: 'turn_end'; turn: number; reason: TurnEndReason; usage: Usage; error?: string }
 
 export interface TurnResult {
@@ -103,11 +106,14 @@ export class Agent {
   readonly #options: AgentOptions
   readonly #tools = new Map<string, ToolDefinition>()
   readonly #toolSpecs: ToolSpec[]
-  readonly #inbox: UserBlock[][] = []
+  readonly #inbox: Array<{ content: UserBlock[]; source: 'steer' | 'system' }> = []
   readonly #repeatGuard = new RepeatToolGuard()
   #running = false
   #planMode: boolean
   #turnUsage = emptyUsage()
+  #goal: GoalState | undefined
+  #goalRound = 0
+  #nestedCount = 0
 
   constructor(options: AgentOptions) {
     this.#options = options
@@ -141,7 +147,7 @@ export class Agent {
 
   /** Queues a message that is delivered at the next step boundary of the running turn. */
   steer(text: string): void {
-    this.#inbox.push([{ type: 'text', text }])
+    this.#inbox.push({ content: [{ type: 'text', text }], source: 'steer' })
   }
 
   /** Enters or leaves plan mode. The change is logged and announced to the model in the history, not in the system prompt. */
@@ -258,8 +264,62 @@ export class Agent {
     this.session.append({ type: 'image_offload', beforeSeq: keepFrom.seq })
   }
 
+  /** Tells the model something at the next step (or at the start of the next turn when idle), e.g. a finished background job. */
+  notify(text: string): void {
+    const content: UserBlock[] = [{ type: 'text', text }]
+    if (this.#running) this.#inbox.push({ content, source: 'system' })
+    else this.session.append({ type: 'user_message', content, source: 'system' })
+    this.#emit({ type: 'notice', text })
+  }
+
+  get goal(): GoalState | undefined {
+    return this.#goal
+  }
+
+  /**
+   * Outer loop for long tasks: keeps starting turns toward `objective` until
+   * the model marks it complete or blocked with update_goal, the turn fails or
+   * is cancelled, or `maxRounds` is reached.
+   */
+  async runGoal(objective: string, options: { maxRounds?: number; signal?: AbortSignal } = {}): Promise<{ status: GoalStatus; rounds: number; summary?: string; usage: Usage }> {
+    const maxRounds = options.maxRounds ?? 10
+    this.#goal = { objective, status: 'active' }
+    let usage = emptyUsage()
+    let round = 0
+    while (round < maxRounds) {
+      round++
+      this.#goalRound = round
+      this.session.append({ type: 'goal', objective, status: 'active', round })
+      this.#emit({ type: 'goal', objective, status: 'active', round })
+      const prompt = round === 1 ? goalPrompt(objective, maxRounds) : `Continue working toward the goal (round ${round} of ${maxRounds}). Check what is already done, do the next part, and call update_goal once the goal is complete or blocked.`
+      const result = await this.runTurn(prompt, options.signal ? { signal: options.signal } : {})
+      usage = addUsage(usage, result.usage)
+      if (this.#goal.status !== 'active' || result.reason === 'cancelled' || result.reason === 'error') break
+    }
+    const final = this.#goal
+    this.#goal = undefined
+    return { status: final.status, rounds: round, ...(final.summary ? { summary: final.summary } : {}), usage }
+  }
+
+  #setGoal(status: GoalStatus, summary: string): void {
+    if (!this.#goal) return
+    this.#goal = { ...this.#goal, status, summary }
+    this.session.append({ type: 'goal', objective: this.#goal.objective, status, round: this.#goalRound, summary })
+    this.#emit({ type: 'goal', objective: this.#goal.objective, status, round: this.#goalRound, summary })
+  }
+
+  /** A tool call made by another tool (run_code). Its events are nested under the parent call for UIs. */
+  async #nestedCall(parentId: string, name: string, input: unknown, signal: AbortSignal): Promise<ToolResult> {
+    const id = `${parentId}.${++this.#nestedCount}`
+    const emit = (event: AgentEvent) => this.#emit({ type: 'subagent_event', callId: parentId, description: 'run_code', sessionId: this.session.id, event })
+    const block: ToolUseBlock = { type: 'tool_use', id, name, input: (input && typeof input === 'object' ? input : {}) as Record<string, unknown> }
+    const { result, durationMs } = await this.#runTool(block, signal, emit)
+    emit({ type: 'tool_result', id, name, content: result.content, isError: result.isError ?? false, durationMs })
+    return result
+  }
+
   #drainInbox(): void {
-    for (const content of this.#inbox.splice(0)) this.session.append({ type: 'user_message', content, source: 'steer' })
+    for (const { content, source } of this.#inbox.splice(0)) this.session.append({ type: 'user_message', content, source })
   }
 
   #buildRequest(signal: AbortSignal): ModelRequest {
@@ -335,7 +395,7 @@ export class Agent {
     signal.throwIfAborted()
   }
 
-  async #runTool(call: ToolUseBlock, signal: AbortSignal): Promise<{ result: ToolResult; durationMs: number }> {
+  async #runTool(call: ToolUseBlock, signal: AbortSignal, emit: (event: AgentEvent) => void = (event) => this.#emit(event)): Promise<{ result: ToolResult; durationMs: number }> {
     const started = Date.now()
     const finish = (result: ToolResult) => ({ result, durationMs: Date.now() - started })
     const tool = this.#tools.get(call.name)
@@ -356,11 +416,11 @@ export class Agent {
       callId: call.id,
       signal,
       agent: this.#handle(call.id),
-      onOutput: (text) => this.#emit({ type: 'tool_output', id: call.id, text }),
+      onOutput: (text) => emit({ type: 'tool_output', id: call.id, text }),
       ...(this.#options.interaction ? { interaction: this.#options.interaction } : {}),
     }
     // Announce the call before any approval prompt so UIs can show what is being asked about.
-    this.#emit({ type: 'tool_call', id: call.id, name: call.name, input: parsed.data, label: tool.label?.(parsed.data) ?? '' })
+    emit({ type: 'tool_call', id: call.id, name: call.name, input: parsed.data, label: tool.label?.(parsed.data) ?? '' })
     const request = tool.permission?.(parsed.data, context) ?? null
     if (request) {
       if (this.#planMode && !allowedInPlanMode(request)) return finish({ content: PLAN_MODE_DENIED, isError: true })
@@ -389,6 +449,7 @@ export class Agent {
 
   #handle(callId: string): AgentHandle {
     const isPlanMode = () => this.#planMode
+    const goal = () => this.#goal
     return {
       depth: this.depth,
       get planMode() {
@@ -396,6 +457,11 @@ export class Agent {
       },
       exitPlanMode: () => this.setPlanMode(false),
       spawnSubagent: (request, signal) => this.#spawnSubagent(request, callId, signal),
+      callTool: (name, input, signal) => this.#nestedCall(callId, name, input, signal),
+      setGoal: (status, summary) => this.#setGoal(status, summary),
+      get goal() {
+        return goal()
+      },
     }
   }
 
@@ -429,6 +495,12 @@ export class Agent {
   #emit(event: AgentEvent): void {
     this.#options.onEvent?.(event)
   }
+}
+
+function goalPrompt(objective: string, maxRounds: number): string {
+  return `Goal: ${objective}
+
+Work autonomously toward this goal. You have up to ${maxRounds} rounds; each round is one turn and you will be prompted to continue. Track the steps with todo_write. When the goal is fully achieved and verified, call update_goal with status "complete" and a short summary. If you cannot continue without the user's input or a decision, call update_goal with status "blocked" and explain what you need.`
 }
 
 function hasImage(event: SessionEvent): boolean {
