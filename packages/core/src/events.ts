@@ -20,6 +20,8 @@ export type SessionEventBody =
   | { type: 'plan_mode'; active: boolean }
   /** Replaces every earlier model-visible event with `summary` from this point on. */
   | { type: 'compaction'; summary: string; tokensBefore: number; trigger: 'auto' | 'manual'; usage: Usage }
+  /** Images in events before eforeSeq are replaced by a placeholder in the model-visible history. */
+  | { type: 'image_offload'; beforeSeq: number }
   | { type: 'model_error'; message: string; attempt: number }
   | { type: 'turn_end'; turn: number; reason: TurnEndReason; error?: string }
 

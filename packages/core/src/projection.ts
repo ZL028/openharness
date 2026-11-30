@@ -21,7 +21,27 @@ export function compactionPreamble(summary: string): string {
  * - consecutive user-side events merge into one user message;
  * - a compaction event replaces everything before it with its summary.
  */
+export const OFFLOADED_IMAGE_TEXT = '[image removed from context to save space; capture a new screenshot if you need to see it again]'
+
+/** Latest offload cutoff: images in events with a lower seq are no longer sent to the model. */
+export function imageCutoff(events: readonly SessionEvent[]): number {
+  let cutoff = 0
+  for (const event of events) if (event.type === 'image_offload') cutoff = Math.max(cutoff, event.beforeSeq)
+  return cutoff
+}
+
+function offloadImages<T extends UserBlock>(blocks: T[]): T[] {
+  return blocks.map((block) => {
+    if (block.type === 'image') return { type: 'text', text: OFFLOADED_IMAGE_TEXT } as T
+    if (block.type === 'tool_result' && Array.isArray(block.content)) {
+      return { ...block, content: block.content.map((part) => (part.type === 'image' ? { type: 'text' as const, text: OFFLOADED_IMAGE_TEXT } : part)) }
+    }
+    return block
+  })
+}
+
 export function deriveMessages(events: readonly SessionEvent[]): Message[] {
+  const cutoff = imageCutoff(events)
   let messages: Message[] = []
   let pending: UserBlock[] = []
   let open: ToolUseBlock[] = []
@@ -43,20 +63,24 @@ export function deriveMessages(events: readonly SessionEvent[]): Message[] {
 
   for (const event of events) {
     switch (event.type) {
-      case 'user_message':
+      case 'user_message': {
+        const content = event.seq < cutoff ? offloadImages(event.content) : event.content
         if (event.source === 'system') {
-          pending.push(...event.content.map((block) => (block.type === 'text' ? { ...block, text: systemReminder(block.text) } : block)))
-        } else pending.push(...event.content)
+          pending.push(...content.map((block) => (block.type === 'text' ? { ...block, text: systemReminder(block.text) } : block)))
+        } else pending.push(...content)
         break
-      case 'tool_result':
+      }
+      case 'tool_result': {
         answered.add(event.callId)
-        pending.push({
+        const block: UserBlock = {
           type: 'tool_result',
           tool_use_id: event.callId,
           content: event.content,
           ...(event.isError ? { is_error: true } : {}),
-        })
+        }
+        pending.push(...(event.seq < cutoff ? offloadImages([block]) : [block]))
         break
+      }
       case 'assistant_message':
         if (event.content.length === 0) break
         repair()

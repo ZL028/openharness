@@ -66,7 +66,7 @@ describe('McpManager', () => {
     const gate = new PermissionGate({ mode: 'workspace-write', policy: 'ask', cwd: '/w' })
     const [add, del] = manager.tools()
     expect(gate.evaluate(add!.permission!({}, context())!).action).toBe('allow')
-    expect(gate.evaluate(del!.permission!({}, context())!)).toMatchObject({ action: 'ask', rememberKey: 'mcp:demo:delete_note' })
+    expect(gate.evaluate(del!.permission!({}, context())!)).toMatchObject({ action: 'ask', rememberKey: 'mcp:demo' })
     expect(add!.concurrencySafe).toBe(true)
     await manager.close()
   })

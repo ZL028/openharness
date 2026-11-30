@@ -12,7 +12,8 @@ import {
   type ToolDefinition,
 } from '@openharness/core'
 import { DeepSeekProvider, withRetry, type ModelProvider } from '@openharness/llm'
-import { loadMcpConfig, McpManager, type McpServerStatus } from '@openharness/mcp'
+import { DesktopHelper, desktopTools } from '@openharness/desktop'
+import { loadMcpConfig, McpManager, type McpServerConfig, type McpServerStatus } from '@openharness/mcp'
 import { builtinTools, detectShell } from '@openharness/tools'
 import { harnessHome, type RunConfig } from './config.ts'
 
@@ -37,6 +38,13 @@ export interface Runtime {
   resumed: boolean
   mcp: { status: McpServerStatus[]; errors: string[] }
   close(): Promise<void>
+}
+
+/** Built-in browser control through the Playwright MCP server; Windows uses the preinstalled Edge. */
+export const BROWSER_SERVER: McpServerConfig = {
+  command: 'npx',
+  args: ['-y', '@playwright/mcp@0.0.86', '--browser', process.platform === 'win32' ? 'msedge' : 'chrome'],
+  startupTimeout: 180_000,
 }
 
 export function sessionStore(): JsonlSessionStore {
@@ -72,10 +80,12 @@ export async function createRuntime(options: RuntimeOptions): Promise<Runtime> {
   const cwd = session.meta.cwd
 
   const mcpConfig = options.mcp === false ? { servers: {}, files: [], errors: [] } : loadMcpConfig({ home: harnessHome(), cwd })
+  if (config.browser && !mcpConfig.servers.browser) mcpConfig.servers.browser = BROWSER_SERVER
   const mcp = await McpManager.connect(mcpConfig.servers, { cwd })
 
+  const desktop = config.desktop && process.platform === 'win32' ? new DesktopHelper() : undefined
   const shell = detectShell()
-  const tools: ToolDefinition[] = [...builtinTools(shell), ...mcp.tools()]
+  const tools: ToolDefinition[] = [...builtinTools(shell), ...(desktop ? desktopTools(desktop) : []), ...mcp.tools()]
   const systemPrompt = buildSystemPrompt({
     cwd,
     platform: process.platform,
@@ -105,5 +115,15 @@ export async function createRuntime(options: RuntimeOptions): Promise<Runtime> {
     ...(options.interaction ? { interaction: options.interaction } : {}),
     ...(options.onEvent ? { onEvent: options.onEvent } : {}),
   })
-  return { agent, session, permissions, resumed, mcp: { status: mcp.status(), errors: mcpConfig.errors }, close: () => mcp.close() }
+  return {
+    agent,
+    session,
+    permissions,
+    resumed,
+    mcp: { status: mcp.status(), errors: mcpConfig.errors },
+    async close() {
+      desktop?.dispose()
+      await mcp.close()
+    },
+  }
 }

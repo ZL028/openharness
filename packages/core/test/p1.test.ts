@@ -149,6 +149,33 @@ describe('subagents', () => {
   })
 })
 
+describe('image offload', () => {
+  it('drops old screenshots in batches, keeping the newest ones', async () => {
+    const image = { type: 'image', source: { type: 'base64', media_type: 'image/png', data: 'AAAA' } } as const
+    const shotTool = defineTool({
+      name: 'shot',
+      description: 'screenshot',
+      schema: z.object({}),
+      async execute() {
+        return { content: [image, { type: 'text', text: 'shot' }] }
+      },
+    })
+    const steps = Array.from({ length: 10 }, (_, i) => [call(`s${i}`, 'shot', {})])
+    const provider = new ScriptedProvider([...steps, [text('done')]])
+    const session = Session.create({ cwd: '/w' })
+    const agent = new Agent({ provider, model: 'm', session, cwd: '/w', systemPrompt: '', tools: [shotTool] as ToolDefinition[], permissions: new PermissionGate({ mode: 'workspace-write', policy: 'never', cwd: '/w' }), compaction: false })
+    await agent.runTurn('take screenshots')
+
+    const countImages = (request: ModelRequest) => JSON.stringify(request.messages).split('"type":"image"').length - 1
+    const counts = provider.requests.map(countImages)
+    expect(Math.max(...counts)).toBeLessThanOrEqual(8)
+    expect(counts.at(-1)).toBeGreaterThanOrEqual(4)
+    // Offloading happens once per batch, not on every step.
+    expect(session.events.filter((e) => e.type === 'image_offload')).toHaveLength(1)
+    expect(JSON.stringify(provider.requests.at(-1)!.messages)).toContain('image removed from context')
+  })
+})
+
 describe('compaction', () => {
   it('summarises automatically past the threshold and continues from the summary', async () => {
     const { agent, provider, session } = setup(

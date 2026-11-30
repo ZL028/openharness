@@ -65,9 +65,13 @@ export class PermissionGate {
       if (outside.length === 0) return { action: 'allow' }
       return { action: 'ask', reason: `writes outside the workspace: ${outside.join(', ')}`, rememberKey: 'write:outside' }
     }
+    if (request.kind === 'desktop') {
+      if (this.mode === 'full-access') return { action: 'allow' }
+      return { action: 'ask', reason: `controls the desktop (${request.action})`, rememberKey: 'desktop' }
+    }
     if (request.kind === 'mcp') {
       if (request.readOnly || this.mode === 'full-access') return { action: 'allow' }
-      return { action: 'ask', reason: `calls MCP tool ${request.tool} on server ${request.server}, which may have side effects`, rememberKey: `mcp:${request.server}:${request.tool}` }
+      return { action: 'ask', reason: `calls MCP tool ${request.tool} on server ${request.server}, which may have side effects`, rememberKey: `mcp:${request.server}` }
     }
     const danger = dangerousReason(request.command)
     if (danger) return { action: 'ask', reason: `is a high-risk command (${danger})`, rememberKey: null }

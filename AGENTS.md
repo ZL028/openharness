@@ -8,6 +8,7 @@ OpenHarness is a TypeScript pnpm monorepo (Node 24+). Packages export their `src
 - `packages/core` — `Agent` loop, `Session` event log + `JsonlSessionStore`, `deriveMessages` projection, tool pipeline, `PermissionGate`, guards, plan mode + `subagent` / `exit_plan_mode` tools, compaction, system prompt
 - `packages/tools` — built-in tools (shell, read, write, edit, glob, grep, todo_write, ask_user_question)
 - `packages/mcp` — MCP config (`~/.openharness/mcp.json`, `<cwd>/.openharness/mcp.json`), `McpManager`, MCP tools as agent tools
+- `packages/desktop` — Windows desktop tools (`desktop_*`) over a JSON-line PowerShell 5.1 helper (`helper/desktop-helper.ps1`: UI Automation, SendInput, GDI screenshots); tests are read-only and must never click or type
 - `packages/protocol` — environment-neutral wire protocol (JSON-RPC methods/notifications, `WireEvent`, interactions) and the `applyEvent` timeline reducer shared by server and browser
 - `apps/cli` — `openharness` CLI (`pnpm oh <command>`); `src/web/` is the web server (`server.ts` HTTP + WS + auth, `hub.ts` live sessions and interactions, `wire.ts` event mapping); `apps/cli/test` holds replay and web-server tests
 - `apps/web` — React 19 client (Vite, Zustand + Immer, CSS Modules + clsx, no component library / Tailwind); has its own `tsconfig.json`, excluded from the root one

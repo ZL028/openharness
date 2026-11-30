@@ -6,6 +6,7 @@ export type PermissionRequest =
   | { kind: 'write'; paths: string[]; summary: string }
   | { kind: 'execute'; command: string; summary: string }
   | { kind: 'mcp'; server: string; tool: string; readOnly: boolean; summary: string }
+  | { kind: 'desktop'; action: string; summary: string }
 
 export interface SubagentRequest {
   description: string

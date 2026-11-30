@@ -29,6 +29,9 @@ importers:
       '@openharness/core':
         specifier: workspace:*
         version: link:../../packages/core
+      '@openharness/desktop':
+        specifier: workspace:*
+        version: link:../../packages/desktop
       '@openharness/llm':
         specifier: workspace:*
         version: link:../../packages/llm
@@ -106,6 +109,18 @@ importers:
 
   packages/core:
     dependencies:
+      '@openharness/llm':
+        specifier: workspace:*
+        version: link:../llm
+      zod:
+        specifier: 4.6.6
+        version: 4.6.6
+
+  packages/desktop:
+    dependencies:
+      '@openharness/core':
+        specifier: workspace:*
+        version: link:../core
       '@openharness/llm':
         specifier: workspace:*
         version: link:../llm

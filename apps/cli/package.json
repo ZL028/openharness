@@ -9,6 +9,7 @@
   },
   "dependencies": {
     "@openharness/core": "workspace:*",
+    "@openharness/desktop": "workspace:*",
     "@openharness/llm": "workspace:*",
     "@openharness/mcp": "workspace:*",
     "@openharness/protocol": "workspace:*",

@@ -27,6 +27,8 @@ export interface RunConfig {
   showThinking: boolean
   plan: boolean
   compactThreshold: number
+  browser: boolean
+  desktop: boolean
 }
 
 export interface CliOptions {
@@ -38,6 +40,8 @@ export interface CliOptions {
   approval?: string
   hideThinking?: boolean
   plan?: boolean
+  browser?: boolean
+  desktop?: boolean
 }
 
 const EFFORTS = ['low', 'high', 'max'] as const
@@ -60,6 +64,8 @@ export function resolveConfig(options: CliOptions, interactive: boolean): RunCon
     showThinking: !options.hideThinking,
     plan: options.plan ?? false,
     compactThreshold: Number(process.env.OPENHARNESS_COMPACT_TOKENS) || 200_000,
+    browser: options.browser ?? process.env.OPENHARNESS_BROWSER === '1',
+    desktop: options.desktop ?? process.env.OPENHARNESS_DESKTOP === '1',
   }
 }
 

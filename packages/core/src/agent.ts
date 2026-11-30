@@ -17,16 +17,15 @@ import {
 import { PLAN_MODE_DENIED, PLAN_MODE_OFF, PLAN_MODE_ON } from './agent-tools.ts'
 import { isReadOnlyCommand } from './command-safety.ts'
 import { DEFAULT_COMPACTION, summarizeHistory, type CompactionOptions } from './compaction.ts'
-import type { TurnEndReason } from './events.ts'
+import type { SessionEvent, TurnEndReason } from './events.ts'
 import { RepeatToolGuard } from './guards.ts'
 import type { Interaction } from './interaction.ts'
 import { limitOutput, type OutputLimits } from './output.ts'
 import { PermissionGate } from './permissions.ts'
-import { deriveMessages } from './projection.ts'
+import { deriveMessages, imageCutoff } from './projection.ts'
 import { Session } from './session.ts'
 import {
   isConcurrencySafe,
-  resultText,
   toolSpec,
   type AgentHandle,
   type PermissionRequest,
@@ -214,6 +213,7 @@ export class Agent {
           break
         }
         if (compaction && this.contextTokens() >= compaction.autoThresholdTokens) await this.compact({ signal, trigger: 'auto' })
+        this.#offloadImages()
         this.#emit({ type: 'step_start', step })
         const response = await this.#callModel(signal)
         this.#turnUsage = addUsage(this.#turnUsage, response.usage)
@@ -243,6 +243,19 @@ export class Agent {
     this.session.append({ type: 'turn_end', turn, reason, ...(error ? { error } : {}) })
     this.#emit({ type: 'turn_end', turn, reason, usage, ...(error ? { error } : {}) })
     return { reason, usage, text: lastText, ...(error ? { error } : {}) }
+  }
+
+  /**
+   * Screenshots are large. Once more than `maxImages` are in context, older
+   * ones are replaced by a placeholder, keeping the newest `keepImages`. The
+   * cut is made in batches so the cached prefix changes rarely.
+   */
+  #offloadImages(maxImages = 8, keepImages = 4): void {
+    const cutoff = imageCutoff(this.session.events)
+    const withImages = this.session.events.filter((event) => event.seq >= cutoff && hasImage(event))
+    if (withImages.length <= maxImages) return
+    const keepFrom = withImages[withImages.length - keepImages]!
+    this.session.append({ type: 'image_offload', beforeSeq: keepFrom.seq })
   }
 
   #drainInbox(): void {
@@ -366,7 +379,11 @@ export class Agent {
 
     result = { ...result, content: this.#limit(result.content, call.id) }
     const reminder = this.#repeatGuard.record(call.name, call.input)
-    if (reminder) result = { ...result, content: `${resultText(result.content)}\n\n<system-reminder>${reminder}</system-reminder>` }
+    if (reminder) {
+      const note = `<system-reminder>${reminder}</system-reminder>`
+      // Keep non-text parts (e.g. screenshots) intact; only append the reminder.
+      result = { ...result, content: typeof result.content === 'string' ? `${result.content}\n\n${note}` : [...result.content, { type: 'text', text: note }] }
+    }
     return finish(result)
   }
 
@@ -412,6 +429,12 @@ export class Agent {
   #emit(event: AgentEvent): void {
     this.#options.onEvent?.(event)
   }
+}
+
+function hasImage(event: SessionEvent): boolean {
+  if (event.type === 'user_message') return event.content.some((block) => block.type === 'image')
+  if (event.type === 'tool_result') return Array.isArray(event.content) && event.content.some((block) => block.type === 'image')
+  return false
 }
 
 function allowedInPlanMode(request: PermissionRequest): boolean {
