@@ -10,12 +10,16 @@ export type TurnEndReason = 'completed' | 'cancelled' | 'max_steps' | 'max_token
  * statistics read the same events.
  */
 export type SessionEventBody =
-  | { type: 'session_meta'; version: number; sessionId: string; cwd: string; createdAt: string }
+  | { type: 'session_meta'; version: number; sessionId: string; cwd: string; createdAt: string; parent?: { sessionId: string; callId: string } }
   | { type: 'turn_start'; turn: number }
-  | { type: 'user_message'; content: UserBlock[]; source: 'user' | 'steer' }
+  /** `system` messages are harness notices (mode changes, reminders) rendered as <system-reminder> text. */
+  | { type: 'user_message'; content: UserBlock[]; source: 'user' | 'steer' | 'system' }
   | { type: 'assistant_message'; content: AssistantBlock[]; stopReason: StopReason; usage: Usage; model: string; durationMs: number; interrupted?: boolean }
   | { type: 'tool_result'; callId: string; name: string; content: ToolResultContent; isError: boolean; durationMs: number }
   | { type: 'approval'; callId: string; tool: string; decision: 'allowed' | 'rejected'; by: 'policy' | 'user' | 'session-rule'; reason?: string }
+  | { type: 'plan_mode'; active: boolean }
+  /** Replaces every earlier model-visible event with `summary` from this point on. */
+  | { type: 'compaction'; summary: string; tokensBefore: number; trigger: 'auto' | 'manual'; usage: Usage }
   | { type: 'model_error'; message: string; attempt: number }
   | { type: 'turn_end'; turn: number; reason: TurnEndReason; error?: string }
 

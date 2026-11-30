@@ -1,18 +1,22 @@
 # OpenHarness
 
-一个在你电脑上干活的通用智能体：读写文件、执行命令、搜索代码，把任务从头做到尾。由 DeepSeek 驱动，Windows 优先。
+一个在你电脑上干活的通用智能体：读写文件、执行命令、搜索代码、调用 MCP 工具，把任务从头做到尾。由 DeepSeek 驱动，Windows 优先。
 
-> 状态：P0（智能体内核 + 命令行）。Web 界面、浏览器与桌面操作等在路线图中。
+> 状态：P1（智能体内核 + 命令行）。Web 界面、浏览器与桌面操作等在路线图中。
 
 ## 特性
 
-- **ReAct 主循环**：原生工具调用 + 思考模式，一步可并行多个只读工具调用；执行中可插话（steer）。
+- **ReAct 主循环**：原生工具调用 + 思考模式；一步可并行多个只读工具调用；执行中可插话（steer）。
 - **只追加的事件日志**：每个会话一个 JSONL 文件，是唯一数据来源。模型看到的每次请求都能从日志完整还原，支持恢复、继续、审计。
-- **缓存友好的上下文**：系统提示词和工具定义整个会话不变，动态信息只追加在末尾，最大化 DeepSeek 前缀缓存命中（命令行每轮结束显示命中率）。
+- **缓存友好的上下文**：系统提示词和工具定义整个会话不变，模式切换等动态信息以 `<system-reminder>` 追加在历史末尾，最大化 DeepSeek 前缀缓存命中（每轮结束显示命中率，实测 75%～95%）。
+- **计划**：`todo_write` 待办清单；**计划模式**（`--plan` 或 `/plan`）下只允许只读调研，模型用 `exit_plan_mode` 提交计划，你批准后才开始修改。
+- **子智能体**：`subagent` 工具把独立任务交给拥有全新上下文的子智能体；`explore` 型只读、可并行，`general` 型继承权限。子会话单独存档并关联父会话。
+- **上下文压缩**：上下文超过阈值时自动用模型生成结构化摘要并从摘要继续（`/compact [重点]` 手动触发）；摘要请求复用原前缀，同样命中缓存。
+- **MCP**：兼容 Claude Code / Cursor 的 `mcp.json`，支持 stdio 与 Streamable HTTP；工具按 `readOnlyHint` 标注决定是否需要审批。
 - **审批与权限**：三档权限模式 `read-only` / `workspace-write` / `full-access`，审批策略 `ask` / `never`；任何异常一律拒绝（fail closed）。高风险命令（`rm -rf`、`git push --force`、`Invoke-Expression` 等）即使在完全放开模式下也必须确认。
-- **护栏**：同一工具同参数重复调用 3/5/8 次时提醒模型换思路；超长输出只保留首尾，完整内容落盘供模型再读；中断时补齐每个工具调用的结果。
+- **护栏**：同一工具同参数重复调用 3/5/8 次时提醒模型换思路；超长输出只保留首尾，完整内容落盘供模型再读；中断或崩溃后补齐每个工具调用的结果。
 - **Windows 一等公民**：PowerShell 通过 `-EncodedCommand` 传参（无引号转义问题），强制 UTF-8 输出（中文不乱码），超时/取消时杀掉整个进程树。
-- **内置工具**：`powershell`/`bash`、`read`、`write`、`edit`（自动处理 CRLF 与 BOM）、`glob`、`grep`（随包分发 ripgrep，无需安装）。
+- **内置工具**：`powershell`/`bash`、`read`、`write`、`edit`（自动处理 CRLF 与 BOM）、`glob`、`grep`（随包分发 ripgrep）、`todo_write`、`ask_user_question`、`subagent`、`exit_plan_mode`。
 
 ## 快速开始
 
@@ -29,63 +33,89 @@ copy .env.example .env   # 填入 DEEPSEEK_API_KEY
 # 无界面执行一个任务
 pnpm oh run "统计当前目录下各类文件的数量"
 
-# 交互式多轮对话
+# 先出计划、批准后再改
+pnpm oh run --plan -C D:\projects\demo "把日志模块换成结构化日志"
+
+# 交互式多轮对话（/help 查看命令）
 pnpm oh chat
 
-# 指定工作目录、思考强度和权限模式
-pnpm oh run -C D:\projects\demo -e max --mode read-only "分析这个项目的结构"
-
-# 继续最近的会话 / 恢复指定会话
+# 继续最近的会话 / 恢复指定会话 / 列出会话
 pnpm oh run -c "接着把测试补上"
 pnpm oh run -r 20261130-223654-8601d0 "再检查一遍"
-
-# 列出会话
 pnpm oh sessions
 ```
 
 API Key 也可以放在 `~/.openharness/.env`。会话保存在 `~/.openharness/sessions/`（可用 `OPENHARNESS_HOME` 修改）。
 
+### chat 命令
+
+| 命令 | 作用 |
+|---|---|
+| `/plan`、`/plan off` | 进入 / 退出计划模式 |
+| `/mode <模式>` | 切换权限模式 |
+| `/compact [重点]` | 压缩上下文 |
+| `/help`、`/exit` | 帮助 / 退出 |
+
+### MCP
+
+在 `~/.openharness/mcp.json`（全局）或 `<项目>/.openharness/mcp.json`（项目，同名覆盖全局）中配置：
+
+```json
+{
+  "mcpServers": {
+    "fs": { "command": "npx", "args": ["-y", "@modelcontextprotocol/server-filesystem", "."] },
+    "remote": { "url": "https://example.com/mcp", "headers": { "Authorization": "Bearer ..." } }
+  }
+}
+```
+
+可选字段：`env`、`cwd`、`timeout`（单次调用超时，毫秒）、`startupTimeout`（启动超时，默认 60 秒）、`disabled`。用 `pnpm oh mcp -C <目录>` 检查连接与工具列表。
+
 ## 权限模式
 
-| 模式 | 读文件 / 只读命令 | 写工作区内文件 | 写工作区外文件 | 其他命令 | 高风险命令 |
+| 模式 | 读文件 / 只读命令 | 写工作区内文件 | 写工作区外文件 | 其他命令 / 有副作用的 MCP 工具 | 高风险命令 |
 |---|---|---|---|---|---|
 | `read-only` | 直接执行 | 需确认 | 需确认 | 需确认 | 需确认 |
 | `workspace-write`（默认） | 直接执行 | 直接执行 | 需确认 | 需确认 | 需确认 |
 | `full-access` | 直接执行 | 直接执行 | 直接执行 | 直接执行 | 需确认 |
 
-确认时可选"允许一次"、"本会话内始终允许"（按命令前缀记忆，如 `npm test`）或"拒绝"（可附理由，理由会反馈给模型）。非交互环境默认 `--approval never`：需要确认的操作直接拒绝。
+确认时可选"允许一次"、"本会话内始终允许"（按命令前缀记忆，如 `npm test`）或"拒绝"（可附理由，理由会反馈给模型）。非交互环境默认 `--approval never`：需要确认的操作直接拒绝。计划模式在此之上只放行只读操作。
 
 ## 架构
 
 ```
-apps/cli            命令行：run / chat / sessions，终端渲染与审批交互
-packages/core       主循环、事件日志、历史投影、工具管线、权限与护栏、系统提示词
-packages/tools      内置工具：shell、read/write/edit、glob/grep
-packages/llm        与模型无关的消息类型、DeepSeek（Anthropic 格式）流式适配、重试、脚本化测试模型
+apps/cli            命令行：run / chat / sessions / mcp，终端渲染与交互（审批、计划评审、提问）
+packages/core       主循环、事件日志、历史投影、工具管线、权限与护栏、计划模式、子智能体、上下文压缩
+packages/tools      内置工具：shell、read/write/edit、glob/grep、todo_write、ask_user_question
+packages/mcp        MCP 配置加载、连接管理、把服务器工具包装为智能体工具
+packages/llm        与模型无关的消息类型、DeepSeek（Anthropic 格式）流式适配、重试、录制/回放
 ```
 
 一个 **turn**（用户的一次输入）由若干 **step** 组成；一个 step 是一次模型请求加上它要求的全部工具调用：
 
 ```
-取输入（用户消息 + 执行中插话）
+取输入（用户消息 + 执行中插话）→ 超过阈值则先压缩上下文
   → 从事件日志投影出历史 → 流式调用模型（思考 / 正文 / 工具调用）
-  → 工具管线：参数校验 → 权限审批 → 执行（只读并发、写操作串行）→ 截断与落盘 → 重复调用提醒
+  → 工具管线：参数校验 → 计划模式拦截 → 权限审批 → 执行（只读并发、写操作串行）→ 截断与落盘 → 重复调用提醒
   → 结果写入日志；还有工具调用或插话就进入下一个 step，否则本轮结束
 ```
 
 ## 开发
 
 ```powershell
-pnpm test        # 单元测试（脚本化模型，无需 API Key）
+pnpm test        # 单元测试 + 真实会话回放测试，无需 API Key
 pnpm typecheck
 pnpm lint
 pnpm check       # 以上全部
+pnpm record      # 用真实 DeepSeek 重新录制回放用例（需要 API Key）
 ```
+
+回放测试（`apps/cli/test/cassettes/`）离线重放录制的真实会话，经过真实的适配器、主循环和文件工具，并逐条比对每次请求的历史。改动了历史投影或工具输出格式时，这里会直接显示差异；确认是预期变化后用 `pnpm record` 重新录制。
 
 ## 路线图
 
 - [x] P0 内核：主循环、事件日志、审批、内置工具、命令行
-- [ ] P1 计划（todo / 计划模式）、子智能体、上下文压缩、MCP、录制回放测试
+- [x] P1 计划（todo / 计划模式）、子智能体、上下文压缩、MCP、录制回放测试
 - [ ] P2 Web 界面（WebSocket + JSON-RPC，React 19）
 - [ ] P3 浏览器（Playwright MCP）与 Windows 桌面操作
 - [ ] P4 `run_code`、长任务外层循环、后台与定时任务、OpenTelemetry
@@ -93,7 +123,7 @@ pnpm check       # 以上全部
 
 ## 致谢
 
-设计上参考了 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness)、Codex 与 Claude Code 的公开设计（事件日志、step/turn 循环、权限模式等），代码为独立实现。
+设计上参考了 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness)、Codex 与 Claude Code 的公开设计（事件日志、step/turn 循环、权限模式、计划模式等），代码为独立实现。
 
 ## 许可证
 

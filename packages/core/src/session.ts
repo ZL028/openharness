@@ -28,11 +28,22 @@ export class Session {
     this.#store = store
   }
 
-  static create(options: { cwd: string; store?: SessionStore; id?: string }): Session {
+  static create(options: { cwd: string; store?: SessionStore; id?: string; parent?: { sessionId: string; callId: string } }): Session {
     const id = options.id ?? newSessionId()
     const session = new Session(id, [], options.store)
-    session.append({ type: 'session_meta', version: SESSION_FORMAT_VERSION, sessionId: id, cwd: options.cwd, createdAt: new Date().toISOString() })
+    session.append({
+      type: 'session_meta',
+      version: SESSION_FORMAT_VERSION,
+      sessionId: id,
+      cwd: options.cwd,
+      createdAt: new Date().toISOString(),
+      ...(options.parent ? { parent: options.parent } : {}),
+    })
     return session
+  }
+
+  get store(): SessionStore | undefined {
+    return this.#store
   }
 
   static load(store: SessionStore, id: string): Session {

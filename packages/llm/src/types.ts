@@ -58,6 +58,8 @@ export interface ModelRequest {
   system: string
   messages: Message[]
   tools?: ToolSpec[]
+  /** `none` keeps tool definitions in the prompt (cache prefix) but forbids calling them. */
+  toolChoice?: 'auto' | 'none'
   maxTokens?: number
   /** Thinking mode; defaults to enabled. */
   thinking?: boolean

@@ -61,6 +61,7 @@ export function buildRequestBody(request: ModelRequest): Record<string, unknown>
     system: request.system,
     messages: request.messages,
     tools: request.tools?.length ? request.tools : undefined,
+    tool_choice: request.tools?.length && request.toolChoice ? { type: request.toolChoice } : undefined,
     thinking: { type: thinking ? 'enabled' : 'disabled' },
     output_config: thinking && request.effort ? { effort: request.effort } : undefined,
     stream: true,

@@ -1,9 +1,13 @@
-import { createInterface } from 'node:readline/promises'
 import { styleText } from 'node:util'
-import { resultText, type AgentEvent, type ApprovalAnswer, type ApprovalRequest } from '@openharness/core'
+import { resultText, type AgentEvent } from '@openharness/core'
 import type { Usage } from '@openharness/llm'
 
 type Section = 'none' | 'thinking' | 'text'
+
+interface TodoLike {
+  content: string
+  status: 'pending' | 'in_progress' | 'completed'
+}
 
 /** Streams agent events to the terminal. */
 export class TerminalRenderer {
@@ -30,19 +34,28 @@ export class TerminalRenderer {
         break
       case 'tool_call':
         this.#enter('none')
-        this.#line(`${styleText('cyan', '●')} ${styleText('bold', event.name)}${event.label ? styleText('gray', ` ${truncate(oneLine(event.label), 120)}`) : ''}`)
+        if (event.name === 'todo_write') this.#line(formatTodos((event.input as { todos: TodoLike[] }).todos))
+        else this.#line(`${styleText('cyan', '●')} ${styleText('bold', event.name)}${event.label ? styleText('gray', ` ${truncate(oneLine(event.label), 120)}`) : ''}`)
         break
       case 'tool_result': {
-        const text = resultText(event.content).trim()
-        const first = truncate(oneLine(text.split('\n')[0] ?? ''), 140)
-        const lines = text ? text.split('\n').length : 0
-        const summary = lines > 1 ? `${first}  ${styleText('gray', `(+${lines - 1} lines)`)}` : first
-        this.#line(`  ${styleText('gray', '⎿')} ${event.isError ? styleText('red', summary || 'error') : styleText('gray', summary || 'done')}`)
+        if (event.name === 'todo_write' && !event.isError) break
+        this.#line(`  ${styleText('gray', '⎿')} ${summarizeResult(event.content, event.isError)}`)
         break
       }
+      case 'subagent_event':
+        this.#subagent(event.description, event.event)
+        break
+      case 'plan_mode':
+        this.notice(styleText('magenta', event.active ? '已进入计划模式：只调研、不修改，计划经你批准后才会执行。' : '已退出计划模式。'))
+        break
+      case 'compaction_start':
+        this.notice(styleText('gray', `上下文约 ${event.tokensBefore} tokens，正在压缩…`))
+        break
+      case 'compaction':
+        this.notice(styleText('gray', `上下文已压缩（${event.trigger === 'auto' ? '自动' : '手动'}），摘要 ${event.summary.length} 字`))
+        break
       case 'step_retry':
-        this.#enter('none')
-        this.#line(styleText('yellow', `模型输出中断，正在重试（第 ${event.attempt} 次）：${event.error}`))
+        this.notice(styleText('yellow', `模型输出中断，正在重试（第 ${event.attempt} 次）：${event.error}`))
         break
       case 'turn_end':
         this.#enter('none')
@@ -60,6 +73,18 @@ export class TerminalRenderer {
   notice(text: string): void {
     this.#enter('none')
     this.#line(text)
+  }
+
+  #subagent(description: string, event: AgentEvent): void {
+    const prefix = styleText('magenta', `  ↳ ${truncate(description, 40)}`)
+    if (event.type === 'tool_call') {
+      this.#enter('none')
+      this.#line(`${prefix} ${styleText('gray', `${event.name} ${truncate(oneLine(event.label), 90)}`)}`)
+    } else if (event.type === 'tool_result' && event.isError) {
+      this.#line(`${prefix} ${styleText('red', truncate(oneLine(resultText(event.content)), 100))}`)
+    } else if (event.type === 'turn_end') {
+      this.#line(`${prefix} ${styleText('gray', `完成（${event.reason}）· ${formatUsage(event.usage)}`)}`)
+    }
   }
 
   #enter(section: Section): void {
@@ -82,45 +107,27 @@ export class TerminalRenderer {
   }
 }
 
+export function formatTodos(todos: TodoLike[]): string {
+  const lines = todos.map((todo) => {
+    if (todo.status === 'completed') return styleText('green', `  [x] ${styleText('strikethrough', todo.content)}`)
+    if (todo.status === 'in_progress') return styleText('yellow', `  [~] ${todo.content}`)
+    return `  [ ] ${todo.content}`
+  })
+  return [styleText('cyan', '● 待办'), ...lines].join('\n')
+}
+
 export function formatUsage(usage: Usage): string {
   const input = usage.inputTokens + usage.cacheReadTokens
   const hitRate = input > 0 ? Math.round((usage.cacheReadTokens / input) * 100) : 0
   return `tokens 输入 ${input}（缓存命中 ${usage.cacheReadTokens}，${hitRate}%）· 输出 ${usage.outputTokens}`
 }
 
-/** Approval prompt on the terminal: y = once, a = always this session, n = reject (optional reason). */
-export function createTerminalApprover(renderer: TerminalRenderer, onInterrupt: () => void) {
-  return async (request: ApprovalRequest, signal: AbortSignal): Promise<ApprovalAnswer> => {
-    const target = request.request.kind === 'execute' ? request.request.command : request.request.paths.join(', ')
-    renderer.notice(
-      [
-        styleText('yellow', `需要确认 · ${request.tool}`),
-        `  ${styleText('bold', truncate(target, 400))}`,
-        styleText('gray', `  原因：${request.reason}`),
-      ].join('\n'),
-    )
-    const choices = request.rememberable ? '[y] 允许一次  [a] 本会话内始终允许  [n] 拒绝' : '[y] 允许一次  [n] 拒绝'
-    const rl = createInterface({ input: process.stdin, output: process.stdout })
-    // Ctrl+C at the prompt rejects the action and cancels the whole turn.
-    const interrupt = new AbortController()
-    rl.on('SIGINT', () => {
-      interrupt.abort()
-      onInterrupt()
-    })
-    try {
-      for (;;) {
-        const answer = (await rl.question(`  ${choices} > `, { signal: AbortSignal.any([signal, interrupt.signal]) })).trim()
-        const key = answer.toLowerCase()
-        if (key === 'y' || key === 'yes') return { decision: 'allow_once' }
-        if (request.rememberable && (key === 'a' || key === 'always')) return { decision: 'allow_always' }
-        if (key === 'n' || key === 'no') return { decision: 'reject' }
-        if (key.startsWith('n ')) return { decision: 'reject', feedback: answer.slice(2) }
-        if (answer && !['y', 'a', 'n'].includes(key)) return { decision: 'reject', feedback: answer }
-      }
-    } finally {
-      rl.close()
-    }
-  }
+function summarizeResult(content: Parameters<typeof resultText>[0], isError: boolean): string {
+  const text = resultText(content).trim()
+  const first = truncate(oneLine(text.split('\n')[0] ?? ''), 140)
+  const lines = text ? text.split('\n').length : 0
+  const summary = lines > 1 ? `${first}  ${styleText('gray', `(+${lines - 1} lines)`)}` : first
+  return isError ? styleText('red', summary || 'error') : styleText('gray', summary || 'done')
 }
 
 function oneLine(text: string): string {

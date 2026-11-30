@@ -1,0 +1,78 @@
+import type { Client } from '@modelcontextprotocol/sdk/client/index.js'
+import { defineTool, type ToolDefinition, type ToolResult } from '@openharness/core'
+import type { ImageBlock, ImageMediaType, TextBlock } from '@openharness/llm'
+import { z } from 'zod'
+
+const IMAGE_TYPES = new Set<string>(['image/png', 'image/jpeg', 'image/gif', 'image/webp'])
+const DEFAULT_CALL_TIMEOUT_MS = 120_000
+
+export function mcpToolName(server: string, tool: string): string {
+  const clean = (s: string) => s.replace(/[^a-zA-Z0-9_-]/g, '_')
+  return `mcp__${clean(server)}__${clean(tool)}`.slice(0, 64)
+}
+
+interface ListedTool {
+  name: string
+  description?: string
+  inputSchema: Record<string, unknown>
+  annotations?: { readOnlyHint?: boolean; title?: string }
+}
+
+/** Wraps every tool of a connected MCP server as an agent tool, in the server's listing order. */
+export async function toolsFromClient(server: string, client: Client, options: { timeoutMs?: number } = {}): Promise<ToolDefinition[]> {
+  const listed: ListedTool[] = []
+  let cursor: string | undefined
+  do {
+    const page = await client.listTools(cursor ? { cursor } : undefined)
+    listed.push(...(page.tools as ListedTool[]))
+    cursor = page.nextCursor
+  } while (cursor)
+
+  return listed.map((tool) => {
+    const readOnly = tool.annotations?.readOnlyHint === true
+    return defineTool({
+      name: mcpToolName(server, tool.name),
+      description: `[MCP ${server}] ${tool.description ?? tool.annotations?.title ?? tool.name}`.slice(0, 4000),
+      schema: z.record(z.string(), z.unknown()),
+      jsonSchema: { type: 'object', ...tool.inputSchema },
+      concurrencySafe: readOnly,
+      permission: () => ({ kind: 'mcp', server, tool: tool.name, readOnly, summary: `${server}.${tool.name}` }),
+      label: (input) => truncate(JSON.stringify(input), 120),
+      async execute(input, context): Promise<ToolResult> {
+        const result = await client.callTool({ name: tool.name, arguments: input }, undefined, {
+          signal: context.signal,
+          timeout: options.timeoutMs ?? DEFAULT_CALL_TIMEOUT_MS,
+        })
+        return convertResult(result as McpCallResult)
+      },
+    }) as ToolDefinition
+  })
+}
+
+interface McpCallResult {
+  content?: Array<{ type: string; text?: string; data?: string; mimeType?: string; resource?: { uri: string; text?: string; mimeType?: string }; uri?: string; name?: string }>
+  structuredContent?: unknown
+  isError?: boolean
+}
+
+export function convertResult(result: McpCallResult): ToolResult {
+  const blocks: Array<TextBlock | ImageBlock> = []
+  for (const item of result.content ?? []) {
+    if (item.type === 'text' && item.text !== undefined) blocks.push({ type: 'text', text: item.text })
+    else if (item.type === 'image' && item.data && item.mimeType && IMAGE_TYPES.has(item.mimeType)) {
+      blocks.push({ type: 'image', source: { type: 'base64', media_type: item.mimeType as ImageMediaType, data: item.data } })
+    } else if (item.type === 'resource' && item.resource) {
+      blocks.push({ type: 'text', text: `[resource ${item.resource.uri}]\n${item.resource.text ?? `(${item.resource.mimeType ?? 'binary'} content omitted)`}` })
+    } else if (item.type === 'resource_link' && item.uri) blocks.push({ type: 'text', text: `[resource link ${item.name ?? ''} ${item.uri}]` })
+    else blocks.push({ type: 'text', text: `[unsupported ${item.type} content omitted]` })
+  }
+  if (blocks.length === 0 && result.structuredContent !== undefined) blocks.push({ type: 'text', text: JSON.stringify(result.structuredContent, null, 2) })
+  if (blocks.length === 0) blocks.push({ type: 'text', text: '(no content)' })
+  const isError = result.isError === true
+  if (blocks.every((b) => b.type === 'text')) return { content: blocks.map((b) => (b as TextBlock).text).join('\n'), isError }
+  return { content: blocks, isError }
+}
+
+function truncate(text: string, max: number): string {
+  return text.length > max ? `${text.slice(0, max - 1)}…` : text
+}

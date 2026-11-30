@@ -1,0 +1,16 @@
+{
+  "name": "@openharness/mcp",
+  "version": "0.1.0",
+  "description": "MCP client bridge: loads server config, connects over stdio or Streamable HTTP and exposes server tools to the agent",
+  "license": "Apache-2.0",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "1.32.2",
+    "@openharness/core": "workspace:*",
+    "@openharness/llm": "workspace:*",
+    "zod": "4.6.6"
+  }
+}

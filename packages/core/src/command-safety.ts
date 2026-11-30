@@ -9,7 +9,7 @@ const READ_ONLY_COMMANDS = new Set([
   'get-childitem', 'gci', 'get-content', 'gc', 'get-location', 'gl', 'select-string', 'sls', 'get-item', 'gi',
   'test-path', 'resolve-path', 'get-command', 'gcm', 'get-process', 'gps', 'get-date', 'measure-object',
   'select-object', 'where-object', 'sort-object', 'format-table', 'format-list', 'out-string', 'write-output',
-  'write-host', 'get-itemproperty', 'get-filehash', 'get-help', 'get-service', 'get-computerinfo',
+  'write-host', 'format-hex', 'get-itemproperty', 'get-filehash', 'get-help', 'get-service', 'get-computerinfo',
 ])
 
 const READ_ONLY_GIT = new Set(['status', 'diff', 'log', 'show', 'branch', 'remote', 'rev-parse', 'ls-files', 'blame', 'describe', 'tag', 'config'])

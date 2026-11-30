@@ -12,6 +12,7 @@
     "oh": "tsx apps/cli/src/bin.ts",
     "test": "vitest run",
     "test:watch": "vitest",
+    "record": "tsx apps/cli/test/record.ts",
     "typecheck": "tsc -p tsconfig.json",
     "lint": "oxlint .",
     "check": "pnpm run typecheck && pnpm run lint && pnpm run test"

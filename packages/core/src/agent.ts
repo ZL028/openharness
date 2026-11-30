@@ -14,13 +14,28 @@ import {
   type Usage,
   type UserBlock,
 } from '@openharness/llm'
+import { PLAN_MODE_DENIED, PLAN_MODE_OFF, PLAN_MODE_ON } from './agent-tools.ts'
+import { isReadOnlyCommand } from './command-safety.ts'
+import { DEFAULT_COMPACTION, summarizeHistory, type CompactionOptions } from './compaction.ts'
 import type { TurnEndReason } from './events.ts'
 import { RepeatToolGuard } from './guards.ts'
+import type { Interaction } from './interaction.ts'
 import { limitOutput, type OutputLimits } from './output.ts'
-import type { PermissionGate } from './permissions.ts'
+import { PermissionGate } from './permissions.ts'
 import { deriveMessages } from './projection.ts'
-import type { Session } from './session.ts'
-import { resultText, toolSpec, type ToolContext, type ToolDefinition, type ToolResult } from './tool.ts'
+import { Session } from './session.ts'
+import {
+  isConcurrencySafe,
+  resultText,
+  toolSpec,
+  type AgentHandle,
+  type PermissionRequest,
+  type SubagentRequest,
+  type SubagentResult,
+  type ToolContext,
+  type ToolDefinition,
+  type ToolResult,
+} from './tool.ts'
 
 export interface AgentOptions {
   provider: ModelProvider
@@ -38,6 +53,11 @@ export interface AgentOptions {
   maxStepRetries?: number
   outputLimits?: OutputLimits
   spillDir?: string
+  /** Automatic compaction settings; `false` disables it. */
+  compaction?: CompactionOptions | false
+  interaction?: Interaction
+  /** 0 for the main agent, 1 for subagents. */
+  depth?: number
   onEvent?: (event: AgentEvent) => void
 }
 
@@ -52,6 +72,10 @@ export type AgentEvent =
   | { type: 'tool_call'; id: string; name: string; input: unknown; label: string }
   | { type: 'tool_result'; id: string; name: string; content: ToolResultContent; isError: boolean; durationMs: number }
   | { type: 'step_retry'; attempt: number; error: string }
+  | { type: 'plan_mode'; active: boolean }
+  | { type: 'compaction_start'; trigger: 'auto' | 'manual'; tokensBefore: number }
+  | { type: 'compaction'; trigger: 'auto' | 'manual'; tokensBefore: number; summary: string }
+  | { type: 'subagent_event'; callId: string; description: string; sessionId: string; event: AgentEvent }
   | { type: 'turn_end'; turn: number; reason: TurnEndReason; usage: Usage; error?: string }
 
 export interface TurnResult {
@@ -59,6 +83,13 @@ export interface TurnResult {
   usage: Usage
   text: string
   error?: string
+}
+
+const SUBAGENT_PROMPT = {
+  explore: `# Subagent
+You are a read-only subagent working for another agent. Complete the task in the prompt using read-only tools only, then reply with a concise, complete report of your findings (include file paths and line numbers where relevant). Your final message is all the other agent will see. You cannot ask the user questions.`,
+  general: `# Subagent
+You are a subagent working for another agent. Complete the task in the prompt, then reply with a concise report of what you did and found (include file paths). Your final message is all the other agent will see. You cannot ask the user questions.`,
 }
 
 /**
@@ -75,6 +106,8 @@ export class Agent {
   readonly #inbox: UserBlock[][] = []
   readonly #repeatGuard = new RepeatToolGuard()
   #running = false
+  #planMode: boolean
+  #turnUsage = emptyUsage()
 
   constructor(options: AgentOptions) {
     this.#options = options
@@ -82,19 +115,71 @@ export class Agent {
     for (const tool of options.tools) this.#tools.set(tool.name, tool)
     // Tool definitions are computed once and kept in a fixed order so the request prefix stays cache-stable.
     this.#toolSpecs = options.tools.map(toolSpec)
+    const lastMode = this.session.events.findLast((event) => event.type === 'plan_mode')
+    this.#planMode = lastMode?.type === 'plan_mode' && lastMode.active
   }
 
   get running(): boolean {
     return this.#running
   }
 
+  get planMode(): boolean {
+    return this.#planMode
+  }
+
   get toolSpecs(): readonly ToolSpec[] {
     return this.#toolSpecs
+  }
+
+  get depth(): number {
+    return this.#options.depth ?? 0
   }
 
   /** Queues a message that is delivered at the next step boundary of the running turn. */
   steer(text: string): void {
     this.#inbox.push([{ type: 'text', text }])
+  }
+
+  /** Enters or leaves plan mode. The change is logged and announced to the model in the history, not in the system prompt. */
+  setPlanMode(active: boolean): void {
+    if (active === this.#planMode) return
+    this.#planMode = active
+    this.session.append({ type: 'plan_mode', active })
+    this.session.append({ type: 'user_message', content: [{ type: 'text', text: active ? PLAN_MODE_ON : PLAN_MODE_OFF }], source: 'system' })
+    this.#emit({ type: 'plan_mode', active })
+  }
+
+  /** Input tokens of the latest request since the last compaction: the current context size. */
+  contextTokens(): number {
+    for (let i = this.session.events.length - 1; i >= 0; i--) {
+      const event = this.session.events[i]!
+      if (event.type === 'compaction') return 0
+      if (event.type === 'assistant_message' && !event.interrupted) {
+        return event.usage.inputTokens + event.usage.cacheReadTokens + event.usage.outputTokens
+      }
+    }
+    return 0
+  }
+
+  /** Summarises the history so far and continues from the summary. */
+  async compact(options: { signal?: AbortSignal; focus?: string; trigger?: 'auto' | 'manual' } = {}): Promise<void> {
+    const trigger = options.trigger ?? 'manual'
+    const messages = deriveMessages(this.session.events)
+    if (messages.length === 0) return
+    const tokensBefore = this.contextTokens()
+    this.#emit({ type: 'compaction_start', trigger, tokensBefore })
+    const { summary, usage } = await summarizeHistory({
+      provider: this.#options.provider,
+      model: this.#options.model,
+      system: this.#options.systemPrompt,
+      messages,
+      tools: this.#toolSpecs,
+      signal: options.signal ?? new AbortController().signal,
+      ...(options.focus ? { focus: options.focus } : {}),
+    })
+    this.#turnUsage = addUsage(this.#turnUsage, usage)
+    this.session.append({ type: 'compaction', summary, tokensBefore, trigger, usage })
+    this.#emit({ type: 'compaction', trigger, tokensBefore, summary })
   }
 
   async runTurn(input: string | UserBlock[], options: { signal?: AbortSignal } = {}): Promise<TurnResult> {
@@ -103,11 +188,11 @@ export class Agent {
     const signal = options.signal ?? new AbortController().signal
     const turn = this.session.turnCount + 1
     const content: UserBlock[] = typeof input === 'string' ? [{ type: 'text', text: input }] : input
-    let usage = emptyUsage()
     let lastText = ''
     let reason: TurnEndReason = 'completed'
     let error: string | undefined
 
+    this.#turnUsage = emptyUsage()
     this.#repeatGuard.reset()
     this.session.append({ type: 'turn_start', turn })
     this.session.append({ type: 'user_message', content, source: 'user' })
@@ -115,6 +200,7 @@ export class Agent {
 
     try {
       const maxSteps = this.#options.maxStepsPerTurn ?? 200
+      const compaction = this.#options.compaction === false ? undefined : (this.#options.compaction ?? DEFAULT_COMPACTION)
       for (let step = 1; ; step++) {
         signal.throwIfAborted()
         this.#drainInbox()
@@ -122,9 +208,10 @@ export class Agent {
           reason = 'max_steps'
           break
         }
+        if (compaction && this.contextTokens() >= compaction.autoThresholdTokens) await this.compact({ signal, trigger: 'auto' })
         this.#emit({ type: 'step_start', step })
         const response = await this.#callModel(signal)
-        usage = addUsage(usage, response.usage)
+        this.#turnUsage = addUsage(this.#turnUsage, response.usage)
         const text = response.content.filter((b): b is TextBlock => b.type === 'text').map((b) => b.text).join('')
         if (text) lastText = text
 
@@ -147,6 +234,7 @@ export class Agent {
       this.#running = false
     }
 
+    const usage = this.#turnUsage
     this.session.append({ type: 'turn_end', turn, reason, ...(error ? { error } : {}) })
     this.#emit({ type: 'turn_end', turn, reason, usage, ...(error ? { error } : {}) })
     return { reason, usage, text: lastText, ...(error ? { error } : {}) }
@@ -207,14 +295,13 @@ export class Agent {
 
   async #runTools(calls: ToolUseBlock[], signal: AbortSignal): Promise<void> {
     // Consecutive concurrency-safe calls run in parallel; everything else runs in order.
+    const safe = (call: ToolUseBlock) => isConcurrencySafe(this.#tools.get(call.name), call.input)
     let index = 0
     while (index < calls.length) {
       const first = calls[index]!
       const batch = [first]
-      if (this.#tools.get(first.name)?.concurrencySafe) {
-        while (index + batch.length < calls.length && this.#tools.get(calls[index + batch.length]!.name)?.concurrencySafe) {
-          batch.push(calls[index + batch.length]!)
-        }
+      if (safe(first)) {
+        while (index + batch.length < calls.length && safe(calls[index + batch.length]!)) batch.push(calls[index + batch.length]!)
       }
       index += batch.length
       const results = signal.aborted
@@ -245,11 +332,19 @@ export class Agent {
       return finish({ content: `Invalid arguments for ${call.name}:\n${parsed.error.issues.map((i) => `- ${i.path.join('.') || '(root)'}: ${i.message}`).join('\n')}`, isError: true })
     }
 
-    const context: ToolContext = { cwd: this.#options.cwd, sessionId: this.session.id, callId: call.id, signal }
+    const context: ToolContext = {
+      cwd: this.#options.cwd,
+      sessionId: this.session.id,
+      callId: call.id,
+      signal,
+      agent: this.#handle(call.id),
+      ...(this.#options.interaction ? { interaction: this.#options.interaction } : {}),
+    }
     // Announce the call before any approval prompt so UIs can show what is being asked about.
     this.#emit({ type: 'tool_call', id: call.id, name: call.name, input: parsed.data, label: tool.label?.(parsed.data) ?? '' })
     const request = tool.permission?.(parsed.data, context) ?? null
     if (request) {
+      if (this.#planMode && !allowedInPlanMode(request)) return finish({ content: PLAN_MODE_DENIED, isError: true })
       const verdict = await this.#options.permissions.check(call.name, call.id, request, signal)
       this.session.append({ type: 'approval', callId: call.id, tool: call.name, decision: verdict.allowed ? 'allowed' : 'rejected', by: verdict.by, ...(verdict.allowed ? {} : { reason: verdict.message }) })
       if (!verdict.allowed) return finish({ content: verdict.message, isError: true })
@@ -269,6 +364,39 @@ export class Agent {
     return finish(result)
   }
 
+  #handle(callId: string): AgentHandle {
+    const isPlanMode = () => this.#planMode
+    return {
+      depth: this.depth,
+      get planMode() {
+        return isPlanMode()
+      },
+      exitPlanMode: () => this.setPlanMode(false),
+      spawnSubagent: (request, signal) => this.#spawnSubagent(request, callId, signal),
+    }
+  }
+
+  async #spawnSubagent(request: SubagentRequest, callId: string, signal: AbortSignal): Promise<SubagentResult> {
+    const o = this.#options
+    // Plan mode allows research only, so delegated work is read-only as well.
+    const type = this.#planMode ? 'explore' : request.type
+    const session = Session.create({ cwd: o.cwd, ...(this.session.store ? { store: this.session.store } : {}), parent: { sessionId: this.session.id, callId } })
+    const permissions = type === 'explore' ? new PermissionGate({ mode: 'read-only', policy: 'never', cwd: o.cwd }) : o.permissions
+    const child = new Agent({
+      ...o,
+      session,
+      permissions,
+      tools: o.tools.filter((tool) => tool.availableToSubagents !== false),
+      systemPrompt: `${o.systemPrompt}\n\n${SUBAGENT_PROMPT[type]}`,
+      depth: this.depth + 1,
+      interaction: undefined,
+      onEvent: (event) => this.#emit({ type: 'subagent_event', callId, description: request.description, sessionId: session.id, event }),
+    })
+    const result = await child.runTurn(request.prompt, { signal })
+    this.#turnUsage = addUsage(this.#turnUsage, result.usage)
+    return { sessionId: session.id, text: result.text, reason: result.reason, usage: result.usage }
+  }
+
   #limit(content: ToolResult['content'], callId: string): ToolResult['content'] {
     const spill = { name: callId, ...(this.#options.outputLimits ? { limits: this.#options.outputLimits } : {}), ...(this.#options.spillDir ? { spillDir: this.#options.spillDir } : {}) }
     if (typeof content === 'string') return limitOutput(content, spill)
@@ -278,6 +406,12 @@ export class Agent {
   #emit(event: AgentEvent): void {
     this.#options.onEvent?.(event)
   }
+}
+
+function allowedInPlanMode(request: PermissionRequest): boolean {
+  if (request.kind === 'execute') return isReadOnlyCommand(request.command)
+  if (request.kind === 'mcp') return request.readOnly
+  return false
 }
 
 function cancelledResult(): { result: ToolResult; durationMs: number } {

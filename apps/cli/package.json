@@ -10,6 +10,7 @@
   "dependencies": {
     "@openharness/core": "workspace:*",
     "@openharness/llm": "workspace:*",
+    "@openharness/mcp": "workspace:*",
     "@openharness/tools": "workspace:*",
     "commander": "15.0.0"
   }

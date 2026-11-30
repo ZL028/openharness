@@ -10,7 +10,13 @@ let context: ToolContext
 
 beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), 'oh-tools-'))
-  context = { cwd: dir, sessionId: 's', callId: 'c', signal: new AbortController().signal }
+  context = {
+    cwd: dir,
+    sessionId: 's',
+    callId: 'c',
+    signal: new AbortController().signal,
+    agent: { depth: 0, planMode: false, exitPlanMode() {}, spawnSubagent: () => Promise.reject(new Error('not available')) },
+  }
 })
 
 function run<T extends ToolDefinition>(tool: T, input: unknown): Promise<ToolResult> {

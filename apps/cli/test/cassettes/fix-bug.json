@@ -1,0 +1,1213 @@
+{
+  "version": 1,
+  "name": "fix-bug",
+  "recordedAt": "2026-11-30T15:03:02.520Z",
+  "interactions": [
+    {
+      "request": {
+        "url": "https://api.deepseek.com/anthropic/v1/messages",
+        "body": {
+          "model": "deepseek-flash",
+          "system": "You are OpenHarness, a general-purpose agent that works on the user's computer: you read and edit files, run commands and carry tasks through to completion. Reply in the user's language.\n\n# Environment\n- Operating system: Linux\n- Working directory: {{CWD:1}}\n- Shell tool: none\n- Session started: 2026-11-30\n- Available tools: read, write, edit, glob, grep, todo_write, exit_plan_mode\n\n# How to work\n- Understand before acting: inspect the relevant files and state with read, glob and grep before you change anything.\n- Prefer the dedicated file tools over shell commands for reading, searching and editing files. Use edit for targeted changes and write only for new files or full rewrites.\n- Keep changes minimal and consistent with the existing code style. Do not add unrelated refactors.\n- Verify your work when possible (run the tests, the build, or the program) and fix what you broke.\n- Independent read-only lookups can be issued as several tool calls in one response.\n- If a tool result tells you the user rejected an action, do not retry it unchanged; adapt or ask.\n- Destructive or irreversible operations (deleting data, force-pushing, changing system settings) need a clear reason; prefer reversible alternatives.\n- When the task is done, give a short summary of what changed and anything the user must do next. Do not pad the answer.",
+          "messages": [
+            {
+              "role": "user",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "calc.py 里的 add 函数有 bug，请修复，并把 README 里的 Known issue 那句删掉。只使用文件工具，不要运行命令。最后用一句话说明改了什么。"
+                }
+              ]
+            }
+          ],
+          "tools": [
+            {
+              "name": "read",
+              "description": "Read a text file. Returns lines prefixed with their 1-based line number and a tab. Reads up to 2000 lines by default; use offset and limit for large files. Lines longer than 2000 characters are truncated.",
+              "input_schema": {
+                "type": "object",
+                "properties": {
+                  "path": {
+                    "type": "string",
+                    "description": "Absolute path, or a path relative to the working directory"
+                  },
+                  "offset": {
+                    "description": "1-based line number to start from",
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 9007199254740991
+                  },
+                  "limit": {
+                    "description": "Number of lines to read (default 2000)",
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 10000
+                  }
+                },
+                "required": [
+                  "path"
+                ]
+              }
+            },
+            {
+              "name": "write",
+              "description": "Create a new file or completely overwrite an existing one. Parent directories are created as needed. Prefer edit for changes to existing files.",
+              "input_schema": {
+                "type": "object",
+                "properties": {
+                  "path": {
+                    "type": "string",
+                    "description": "Absolute path, or a path relative to the working directory"
+                  },
+                  "content": {
+                    "type": "string",
+                    "description": "Full file content"
+                  }
+                },
+                "required": [
+                  "path",
+                  "content"
+                ]
+              }
+            },
+            {
+              "name": "edit",
+              "description": "Replace an exact string in a file. old_string must match the file content exactly (including indentation) and be unique unless replace_all is true; include enough surrounding lines to make it unique. Read the file first. Line endings are handled automatically.",
+              "input_schema": {
+                "type": "object",
+                "properties": {
+                  "path": {
+                    "type": "string",
+                    "description": "Absolute path, or a path relative to the working directory"
+                  },
+                  "old_string": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "Exact text to replace"
+                  },
+                  "new_string": {
+                    "type": "string",
+                    "description": "Replacement text"
+                  },
+                  "replace_all": {
+                    "description": "Replace every occurrence (default false)",
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "path",
+                  "old_string",
+                  "new_string"
+                ]
+              }
+            },
+            {
+              "name": "glob",
+              "description": "Find files by glob pattern (e.g. \"**/*.ts\", \"src/**/test_*.py\"). Respects .gitignore. Returns paths relative to the search directory, at most 200.",
+              "input_schema": {
+                "type": "object",
+                "properties": {
+                  "pattern": {
+                    "type": "string",
+                    "description": "Glob pattern matched against file paths"
+                  },
+                  "path": {
+                    "description": "Directory to search (default: working directory)",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "pattern"
+                ]
+              }
+            },
+            {
+              "name": "grep",
+              "description": "Search file contents with a regular expression (ripgrep / Rust regex syntax). Respects .gitignore. output_mode \"files_with_matches\" (default) lists files, \"content\" shows matching lines with line numbers, \"count\" shows match counts per file.",
+              "input_schema": {
+                "type": "object",
+                "properties": {
+                  "pattern": {
+                    "type": "string",
+                    "description": "Regular expression"
+                  },
+                  "path": {
+                    "description": "File or directory to search (default: working directory)",
+                    "type": "string"
+                  },
+                  "glob": {
+                    "description": "Only search files matching this glob, e.g. \"*.ts\"",
+                    "type": "string"
+                  },
+                  "case_insensitive": {
+                    "type": "boolean"
+                  },
+                  "output_mode": {
+                    "type": "string",
+                    "enum": [
+                      "files_with_matches",
+                      "content",
+                      "count"
+                    ]
+                  },
+                  "context": {
+                    "description": "Lines of context around matches (content mode)",
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 20
+                  },
+                  "max_results": {
+                    "description": "Maximum lines of output (default 200)",
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 2000
+                  }
+                },
+                "required": [
+                  "pattern"
+                ]
+              }
+            },
+            {
+              "name": "todo_write",
+              "description": "Create or replace your task list for the current work. Use it for tasks with three or more steps or when the user gives several tasks; skip it for trivial ones. Send the complete list every time. Keep exactly one item in_progress while working, mark items completed as soon as they are done, and add items you discover. Never mark an item completed if it failed or is only partly done.",
+              "input_schema": {
+                "type": "object",
+                "properties": {
+                  "todos": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "content": {
+                          "type": "string",
+                          "minLength": 1,
+                          "description": "Imperative description, e.g. \"Add input validation\""
+                        },
+                        "status": {
+                          "type": "string",
+                          "enum": [
+                            "pending",
+                            "in_progress",
+                            "completed"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "content",
+                        "status"
+                      ]
+                    },
+                    "description": "The full, updated list"
+                  }
+                },
+                "required": [
+                  "todos"
+                ]
+              }
+            },
+            {
+              "name": "exit_plan_mode",
+              "description": "Present your implementation plan to the user for approval and leave plan mode. Only use it while plan mode is active and after you have researched the task. The plan should be Markdown: the goal, concrete steps, files to change, and how you will verify the result.",
+              "input_schema": {
+                "type": "object",
+                "properties": {
+                  "plan": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "The plan in Markdown"
+                  }
+                },
+                "required": [
+                  "plan"
+                ]
+              }
+            }
+          ],
+          "thinking": {
+            "type": "enabled"
+          },
+          "output_config": {
+            "effort": "high"
+          },
+          "stream": true
+        }
+      },
+      "response": {
+        "status": 200,
+        "body": "event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"id\":\"f6e2333f-4f1f-4777-ad01-2d474e437ea2\",\"type\":\"message\",\"role\":\"assistant\",\"model\":\"deepseek-flash\",\"content\":[],\"stop_reason\":null,\"stop_sequence\":null,\"usage\":{\"input_tokens\":1766,\"cache_creation_input_tokens\":0,\"cache_read_input_tokens\":0,\"output_tokens\":0,\"service_tier\":\"standard\"}}}\n\nevent: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"thinking\",\"thinking\":\"\",\"signature\":\"\"}}\n\nevent: ping\ndata: {\"type\":\"ping\"}\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"signature_delta\",\"signature\":\"f6e2333f-4f1f-4777-ad01-2d474e437ea2\"}}\n\nevent: content_block_stop\ndata: {\"type\":\"content_block_stop\",\"index\":0}\n\nevent: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":1,\"content_block\":{\"type\":\"text\",\"text\":\"\"}}\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\"我先读取这两个文件。\"}}\n\nevent: content_block_stop\ndata: {\"type\":\"content_block_stop\",\"index\":1}\n\nevent: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":2,\"content_block\":{\"type\":\"tool_use\",\"id\":\"call_00_ET_tQTpEGnIQcZMraiYKn093610\",\"name\":\"read\",\"input\":{}}}\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":2,\"delta\":{\"type\":\"input_json_delta\",\"partial_json\":\"{\\\"path\\\": \\\"calc.py\\\"}\"}}\n\nevent: content_block_stop\ndata: {\"type\":\"content_block_stop\",\"index\":2}\n\nevent: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":3,\"content_block\":{\"type\":\"tool_use\",\"id\":\"call_01_ET_Bn4JOhTZIxe6qCdujWPs9112\",\"name\":\"read\",\"input\":{}}}\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":3,\"delta\":{\"type\":\"input_json_delta\",\"partial_json\":\"{\\\"path\\\": \\\"README.md\\\"}\"}}\n\nevent: content_block_stop\ndata: {\"type\":\"content_block_stop\",\"index\":3}\n\nevent: message_delta\ndata: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"tool_use\",\"stop_sequence\":null},\"usage\":{\"input_tokens\":1766,\"cache_creation_input_tokens\":0,\"cache_read_input_tokens\":0,\"output_tokens\":70,\"service_tier\":\"standard\",\"output_tokens_details\":{\"thinking_tokens\":0}}}\n\nevent: message_stop\ndata: {\"type\":\"message_stop\"}\n\n"
+      }
+    },
+    {
+      "request": {
+        "url": "https://api.deepseek.com/anthropic/v1/messages",
+        "body": {
+          "model": "deepseek-flash",
+          "system": "You are OpenHarness, a general-purpose agent that works on the user's computer: you read and edit files, run commands and carry tasks through to completion. Reply in the user's language.\n\n# Environment\n- Operating system: Linux\n- Working directory: {{CWD:1}}\n- Shell tool: none\n- Session started: 2026-11-30\n- Available tools: read, write, edit, glob, grep, todo_write, exit_plan_mode\n\n# How to work\n- Understand before acting: inspect the relevant files and state with read, glob and grep before you change anything.\n- Prefer the dedicated file tools over shell commands for reading, searching and editing files. Use edit for targeted changes and write only for new files or full rewrites.\n- Keep changes minimal and consistent with the existing code style. Do not add unrelated refactors.\n- Verify your work when possible (run the tests, the build, or the program) and fix what you broke.\n- Independent read-only lookups can be issued as several tool calls in one response.\n- If a tool result tells you the user rejected an action, do not retry it unchanged; adapt or ask.\n- Destructive or irreversible operations (deleting data, force-pushing, changing system settings) need a clear reason; prefer reversible alternatives.\n- When the task is done, give a short summary of what changed and anything the user must do next. Do not pad the answer.",
+          "messages": [
+            {
+              "role": "user",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "calc.py 里的 add 函数有 bug，请修复，并把 README 里的 Known issue 那句删掉。只使用文件工具，不要运行命令。最后用一句话说明改了什么。"
+                }
+              ]
+            },
+            {
+              "role": "assistant",
+              "content": [
+                {
+                  "type": "thinking",
+                  "thinking": "",
+                  "signature": "f6e2333f-4f1f-4777-ad01-2d474e437ea2"
+                },
+                {
+                  "type": "text",
+                  "text": "我先读取这两个文件。"
+                },
+                {
+                  "type": "tool_use",
+                  "id": "call_00_ET_tQTpEGnIQcZMraiYKn093610",
+                  "name": "read",
+                  "input": {
+                    "path": "calc.py"
+                  }
+                },
+                {
+                  "type": "tool_use",
+                  "id": "call_01_ET_Bn4JOhTZIxe6qCdujWPs9112",
+                  "name": "read",
+                  "input": {
+                    "path": "README.md"
+                  }
+                }
+              ]
+            },
+            {
+              "role": "user",
+              "content": [
+                {
+                  "type": "tool_result",
+                  "tool_use_id": "call_00_ET_tQTpEGnIQcZMraiYKn093610",
+                  "content": "1\tdef add(a, b):\n2\t    return a - b\n3\t\n4\t\n5\tdef mul(a, b):\n6\t    return a * b"
+                },
+                {
+                  "type": "tool_result",
+                  "tool_use_id": "call_01_ET_Bn4JOhTZIxe6qCdujWPs9112",
+                  "content": "1\t# calc\n2\t\n3\tTiny math helpers. Known issue: add() returns wrong results."
+                }
+              ]
+            }
+          ],
+          "tools": [
+            {
+              "name": "read",
+              "description": "Read a text file. Returns lines prefixed with their 1-based line number and a tab. Reads up to 2000 lines by default; use offset and limit for large files. Lines longer than 2000 characters are truncated.",
+              "input_schema": {
+                "type": "object",
+                "properties": {
+                  "path": {
+                    "type": "string",
+                    "description": "Absolute path, or a path relative to the working directory"
+                  },
+                  "offset": {
+                    "description": "1-based line number to start from",
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 9007199254740991
+                  },
+                  "limit": {
+                    "description": "Number of lines to read (default 2000)",
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 10000
+                  }
+                },
+                "required": [
+                  "path"
+                ]
+              }
+            },
+            {
+              "name": "write",
+              "description": "Create a new file or completely overwrite an existing one. Parent directories are created as needed. Prefer edit for changes to existing files.",
+              "input_schema": {
+                "type": "object",
+                "properties": {
+                  "path": {
+                    "type": "string",
+                    "description": "Absolute path, or a path relative to the working directory"
+                  },
+                  "content": {
+                    "type": "string",
+                    "description": "Full file content"
+                  }
+                },
+                "required": [
+                  "path",
+                  "content"
+                ]
+              }
+            },
+            {
+              "name": "edit",
+              "description": "Replace an exact string in a file. old_string must match the file content exactly (including indentation) and be unique unless replace_all is true; include enough surrounding lines to make it unique. Read the file first. Line endings are handled automatically.",
+              "input_schema": {
+                "type": "object",
+                "properties": {
+                  "path": {
+                    "type": "string",
+                    "description": "Absolute path, or a path relative to the working directory"
+                  },
+                  "old_string": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "Exact text to replace"
+                  },
+                  "new_string": {
+                    "type": "string",
+                    "description": "Replacement text"
+                  },
+                  "replace_all": {
+                    "description": "Replace every occurrence (default false)",
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "path",
+                  "old_string",
+                  "new_string"
+                ]
+              }
+            },
+            {
+              "name": "glob",
+              "description": "Find files by glob pattern (e.g. \"**/*.ts\", \"src/**/test_*.py\"). Respects .gitignore. Returns paths relative to the search directory, at most 200.",
+              "input_schema": {
+                "type": "object",
+                "properties": {
+                  "pattern": {
+                    "type": "string",
+                    "description": "Glob pattern matched against file paths"
+                  },
+                  "path": {
+                    "description": "Directory to search (default: working directory)",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "pattern"
+                ]
+              }
+            },
+            {
+              "name": "grep",
+              "description": "Search file contents with a regular expression (ripgrep / Rust regex syntax). Respects .gitignore. output_mode \"files_with_matches\" (default) lists files, \"content\" shows matching lines with line numbers, \"count\" shows match counts per file.",
+              "input_schema": {
+                "type": "object",
+                "properties": {
+                  "pattern": {
+                    "type": "string",
+                    "description": "Regular expression"
+                  },
+                  "path": {
+                    "description": "File or directory to search (default: working directory)",
+                    "type": "string"
+                  },
+                  "glob": {
+                    "description": "Only search files matching this glob, e.g. \"*.ts\"",
+                    "type": "string"
+                  },
+                  "case_insensitive": {
+                    "type": "boolean"
+                  },
+                  "output_mode": {
+                    "type": "string",
+                    "enum": [
+                      "files_with_matches",
+                      "content",
+                      "count"
+                    ]
+                  },
+                  "context": {
+                    "description": "Lines of context around matches (content mode)",
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 20
+                  },
+                  "max_results": {
+                    "description": "Maximum lines of output (default 200)",
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 2000
+                  }
+                },
+                "required": [
+                  "pattern"
+                ]
+              }
+            },
+            {
+              "name": "todo_write",
+              "description": "Create or replace your task list for the current work. Use it for tasks with three or more steps or when the user gives several tasks; skip it for trivial ones. Send the complete list every time. Keep exactly one item in_progress while working, mark items completed as soon as they are done, and add items you discover. Never mark an item completed if it failed or is only partly done.",
+              "input_schema": {
+                "type": "object",
+                "properties": {
+                  "todos": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "content": {
+                          "type": "string",
+                          "minLength": 1,
+                          "description": "Imperative description, e.g. \"Add input validation\""
+                        },
+                        "status": {
+                          "type": "string",
+                          "enum": [
+                            "pending",
+                            "in_progress",
+                            "completed"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "content",
+                        "status"
+                      ]
+                    },
+                    "description": "The full, updated list"
+                  }
+                },
+                "required": [
+                  "todos"
+                ]
+              }
+            },
+            {
+              "name": "exit_plan_mode",
+              "description": "Present your implementation plan to the user for approval and leave plan mode. Only use it while plan mode is active and after you have researched the task. The plan should be Markdown: the goal, concrete steps, files to change, and how you will verify the result.",
+              "input_schema": {
+                "type": "object",
+                "properties": {
+                  "plan": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "The plan in Markdown"
+                  }
+                },
+                "required": [
+                  "plan"
+                ]
+              }
+            }
+          ],
+          "thinking": {
+            "type": "enabled"
+          },
+          "output_config": {
+            "effort": "high"
+          },
+          "stream": true
+        }
+      },
+      "response": {
+        "status": 200,
+        "body": "event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"id\":\"2c78c10f-2e50-4c58-8513-e7ee995aa4ac\",\"type\":\"message\",\"role\":\"assistant\",\"model\":\"deepseek-flash\",\"content\":[],\"stop_reason\":null,\"stop_sequence\":null,\"usage\":{\"input_tokens\":244,\"cache_creation_input_tokens\":0,\"cache_read_input_tokens\":1664,\"output_tokens\":0,\"service_tier\":\"standard\"}}}\n\nevent: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"thinking\",\"thinking\":\"\",\"signature\":\"\"}}\n\nevent: ping\ndata: {\"type\":\"ping\"}\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\"Fix add to return a + b. Remove the Known issue sentence from README. The README line is \\\"# calc\\\\n\\\\nTiny math helpers. Known issue: add() returns wrong results.\\\" — I should remove the sentence but keep \\\"Tiny math helpers.\\\"\\n\\nLet me check if there are other files (tests) — I can't run commands but can glob/read.\"}}\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"signature_delta\",\"signature\":\"2c78c10f-2e50-4c58-8513-e7ee995aa4ac\"}}\n\nevent: content_block_stop\ndata: {\"type\":\"content_block_stop\",\"index\":0}\n\nevent: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":1,\"content_block\":{\"type\":\"tool_use\",\"id\":\"call_00_U07asFlghFoqCLQFW9179432\",\"name\":\"edit\",\"input\":{}}}\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"input_json_delta\",\"partial_json\":\"{\\\"path\\\": \\\"calc.py\\\", \\\"old_string\\\": \\\"    return a - b\\\", \\\"new_string\\\": \\\"    return a + b\\\"}\"}}\n\nevent: content_block_stop\ndata: {\"type\":\"content_block_stop\",\"index\":1}\n\nevent: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":2,\"content_block\":{\"type\":\"tool_use\",\"id\":\"call_01_oHAZgm4tBQSoGXRL7uZw0678\",\"name\":\"edit\",\"input\":{}}}\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":2,\"delta\":{\"type\":\"input_json_delta\",\"partial_json\":\"{\\\"path\\\": \\\"README.md\\\", \\\"old_string\\\": \\\"Tiny math helpers. Known issue: add() returns wrong results.\\\", \\\"new_string\\\": \\\"Tiny math helpers.\\\"}\"}}\n\nevent: content_block_stop\ndata: {\"type\":\"content_block_stop\",\"index\":2}\n\nevent: message_delta\ndata: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"tool_use\",\"stop_sequence\":null},\"usage\":{\"input_tokens\":244,\"cache_creation_input_tokens\":0,\"cache_read_input_tokens\":1664,\"output_tokens\":234,\"service_tier\":\"standard\",\"output_tokens_details\":{\"thinking_tokens\":77}}}\n\nevent: message_stop\ndata: {\"type\":\"message_stop\"}\n\n"
+      }
+    },
+    {
+      "request": {
+        "url": "https://api.deepseek.com/anthropic/v1/messages",
+        "body": {
+          "model": "deepseek-flash",
+          "system": "You are OpenHarness, a general-purpose agent that works on the user's computer: you read and edit files, run commands and carry tasks through to completion. Reply in the user's language.\n\n# Environment\n- Operating system: Linux\n- Working directory: {{CWD:1}}\n- Shell tool: none\n- Session started: 2026-11-30\n- Available tools: read, write, edit, glob, grep, todo_write, exit_plan_mode\n\n# How to work\n- Understand before acting: inspect the relevant files and state with read, glob and grep before you change anything.\n- Prefer the dedicated file tools over shell commands for reading, searching and editing files. Use edit for targeted changes and write only for new files or full rewrites.\n- Keep changes minimal and consistent with the existing code style. Do not add unrelated refactors.\n- Verify your work when possible (run the tests, the build, or the program) and fix what you broke.\n- Independent read-only lookups can be issued as several tool calls in one response.\n- If a tool result tells you the user rejected an action, do not retry it unchanged; adapt or ask.\n- Destructive or irreversible operations (deleting data, force-pushing, changing system settings) need a clear reason; prefer reversible alternatives.\n- When the task is done, give a short summary of what changed and anything the user must do next. Do not pad the answer.",
+          "messages": [
+            {
+              "role": "user",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "calc.py 里的 add 函数有 bug，请修复，并把 README 里的 Known issue 那句删掉。只使用文件工具，不要运行命令。最后用一句话说明改了什么。"
+                }
+              ]
+            },
+            {
+              "role": "assistant",
+              "content": [
+                {
+                  "type": "thinking",
+                  "thinking": "",
+                  "signature": "f6e2333f-4f1f-4777-ad01-2d474e437ea2"
+                },
+                {
+                  "type": "text",
+                  "text": "我先读取这两个文件。"
+                },
+                {
+                  "type": "tool_use",
+                  "id": "call_00_ET_tQTpEGnIQcZMraiYKn093610",
+                  "name": "read",
+                  "input": {
+                    "path": "calc.py"
+                  }
+                },
+                {
+                  "type": "tool_use",
+                  "id": "call_01_ET_Bn4JOhTZIxe6qCdujWPs9112",
+                  "name": "read",
+                  "input": {
+                    "path": "README.md"
+                  }
+                }
+              ]
+            },
+            {
+              "role": "user",
+              "content": [
+                {
+                  "type": "tool_result",
+                  "tool_use_id": "call_00_ET_tQTpEGnIQcZMraiYKn093610",
+                  "content": "1\tdef add(a, b):\n2\t    return a - b\n3\t\n4\t\n5\tdef mul(a, b):\n6\t    return a * b"
+                },
+                {
+                  "type": "tool_result",
+                  "tool_use_id": "call_01_ET_Bn4JOhTZIxe6qCdujWPs9112",
+                  "content": "1\t# calc\n2\t\n3\tTiny math helpers. Known issue: add() returns wrong results."
+                }
+              ]
+            },
+            {
+              "role": "assistant",
+              "content": [
+                {
+                  "type": "thinking",
+                  "thinking": "Fix add to return a + b. Remove the Known issue sentence from README. The README line is \"# calc\\n\\nTiny math helpers. Known issue: add() returns wrong results.\" — I should remove the sentence but keep \"Tiny math helpers.\"\n\nLet me check if there are other files (tests) — I can't run commands but can glob/read.",
+                  "signature": "2c78c10f-2e50-4c58-8513-e7ee995aa4ac"
+                },
+                {
+                  "type": "tool_use",
+                  "id": "call_00_U07asFlghFoqCLQFW9179432",
+                  "name": "edit",
+                  "input": {
+                    "path": "calc.py",
+                    "old_string": "    return a - b",
+                    "new_string": "    return a + b"
+                  }
+                },
+                {
+                  "type": "tool_use",
+                  "id": "call_01_oHAZgm4tBQSoGXRL7uZw0678",
+                  "name": "edit",
+                  "input": {
+                    "path": "README.md",
+                    "old_string": "Tiny math helpers. Known issue: add() returns wrong results.",
+                    "new_string": "Tiny math helpers."
+                  }
+                }
+              ]
+            },
+            {
+              "role": "user",
+              "content": [
+                {
+                  "type": "tool_result",
+                  "tool_use_id": "call_00_U07asFlghFoqCLQFW9179432",
+                  "content": "Edited calc.py: replaced 1 occurrence(s)."
+                },
+                {
+                  "type": "tool_result",
+                  "tool_use_id": "call_01_oHAZgm4tBQSoGXRL7uZw0678",
+                  "content": "Edited README.md: replaced 1 occurrence(s)."
+                }
+              ]
+            }
+          ],
+          "tools": [
+            {
+              "name": "read",
+              "description": "Read a text file. Returns lines prefixed with their 1-based line number and a tab. Reads up to 2000 lines by default; use offset and limit for large files. Lines longer than 2000 characters are truncated.",
+              "input_schema": {
+                "type": "object",
+                "properties": {
+                  "path": {
+                    "type": "string",
+                    "description": "Absolute path, or a path relative to the working directory"
+                  },
+                  "offset": {
+                    "description": "1-based line number to start from",
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 9007199254740991
+                  },
+                  "limit": {
+                    "description": "Number of lines to read (default 2000)",
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 10000
+                  }
+                },
+                "required": [
+                  "path"
+                ]
+              }
+            },
+            {
+              "name": "write",
+              "description": "Create a new file or completely overwrite an existing one. Parent directories are created as needed. Prefer edit for changes to existing files.",
+              "input_schema": {
+                "type": "object",
+                "properties": {
+                  "path": {
+                    "type": "string",
+                    "description": "Absolute path, or a path relative to the working directory"
+                  },
+                  "content": {
+                    "type": "string",
+                    "description": "Full file content"
+                  }
+                },
+                "required": [
+                  "path",
+                  "content"
+                ]
+              }
+            },
+            {
+              "name": "edit",
+              "description": "Replace an exact string in a file. old_string must match the file content exactly (including indentation) and be unique unless replace_all is true; include enough surrounding lines to make it unique. Read the file first. Line endings are handled automatically.",
+              "input_schema": {
+                "type": "object",
+                "properties": {
+                  "path": {
+                    "type": "string",
+                    "description": "Absolute path, or a path relative to the working directory"
+                  },
+                  "old_string": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "Exact text to replace"
+                  },
+                  "new_string": {
+                    "type": "string",
+                    "description": "Replacement text"
+                  },
+                  "replace_all": {
+                    "description": "Replace every occurrence (default false)",
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "path",
+                  "old_string",
+                  "new_string"
+                ]
+              }
+            },
+            {
+              "name": "glob",
+              "description": "Find files by glob pattern (e.g. \"**/*.ts\", \"src/**/test_*.py\"). Respects .gitignore. Returns paths relative to the search directory, at most 200.",
+              "input_schema": {
+                "type": "object",
+                "properties": {
+                  "pattern": {
+                    "type": "string",
+                    "description": "Glob pattern matched against file paths"
+                  },
+                  "path": {
+                    "description": "Directory to search (default: working directory)",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "pattern"
+                ]
+              }
+            },
+            {
+              "name": "grep",
+              "description": "Search file contents with a regular expression (ripgrep / Rust regex syntax). Respects .gitignore. output_mode \"files_with_matches\" (default) lists files, \"content\" shows matching lines with line numbers, \"count\" shows match counts per file.",
+              "input_schema": {
+                "type": "object",
+                "properties": {
+                  "pattern": {
+                    "type": "string",
+                    "description": "Regular expression"
+                  },
+                  "path": {
+                    "description": "File or directory to search (default: working directory)",
+                    "type": "string"
+                  },
+                  "glob": {
+                    "description": "Only search files matching this glob, e.g. \"*.ts\"",
+                    "type": "string"
+                  },
+                  "case_insensitive": {
+                    "type": "boolean"
+                  },
+                  "output_mode": {
+                    "type": "string",
+                    "enum": [
+                      "files_with_matches",
+                      "content",
+                      "count"
+                    ]
+                  },
+                  "context": {
+                    "description": "Lines of context around matches (content mode)",
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 20
+                  },
+                  "max_results": {
+                    "description": "Maximum lines of output (default 200)",
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 2000
+                  }
+                },
+                "required": [
+                  "pattern"
+                ]
+              }
+            },
+            {
+              "name": "todo_write",
+              "description": "Create or replace your task list for the current work. Use it for tasks with three or more steps or when the user gives several tasks; skip it for trivial ones. Send the complete list every time. Keep exactly one item in_progress while working, mark items completed as soon as they are done, and add items you discover. Never mark an item completed if it failed or is only partly done.",
+              "input_schema": {
+                "type": "object",
+                "properties": {
+                  "todos": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "content": {
+                          "type": "string",
+                          "minLength": 1,
+                          "description": "Imperative description, e.g. \"Add input validation\""
+                        },
+                        "status": {
+                          "type": "string",
+                          "enum": [
+                            "pending",
+                            "in_progress",
+                            "completed"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "content",
+                        "status"
+                      ]
+                    },
+                    "description": "The full, updated list"
+                  }
+                },
+                "required": [
+                  "todos"
+                ]
+              }
+            },
+            {
+              "name": "exit_plan_mode",
+              "description": "Present your implementation plan to the user for approval and leave plan mode. Only use it while plan mode is active and after you have researched the task. The plan should be Markdown: the goal, concrete steps, files to change, and how you will verify the result.",
+              "input_schema": {
+                "type": "object",
+                "properties": {
+                  "plan": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "The plan in Markdown"
+                  }
+                },
+                "required": [
+                  "plan"
+                ]
+              }
+            }
+          ],
+          "thinking": {
+            "type": "enabled"
+          },
+          "output_config": {
+            "effort": "high"
+          },
+          "stream": true
+        }
+      },
+      "response": {
+        "status": 200,
+        "body": "event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"id\":\"0dd9397d-eee0-4761-8f8d-2a98d25f7cc3\",\"type\":\"message\",\"role\":\"assistant\",\"model\":\"deepseek-flash\",\"content\":[],\"stop_reason\":null,\"stop_sequence\":null,\"usage\":{\"input_tokens\":135,\"cache_creation_input_tokens\":0,\"cache_read_input_tokens\":2048,\"output_tokens\":0,\"service_tier\":\"standard\"}}}\n\nevent: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"thinking\",\"thinking\":\"\",\"signature\":\"\"}}\n\nevent: ping\ndata: {\"type\":\"ping\"}\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\"Verify by reading.\"}}\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"signature_delta\",\"signature\":\"0dd9397d-eee0-4761-8f8d-2a98d25f7cc3\"}}\n\nevent: content_block_stop\ndata: {\"type\":\"content_block_stop\",\"index\":0}\n\nevent: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":1,\"content_block\":{\"type\":\"tool_use\",\"id\":\"call_00_Ptlw0ecEBcZ77MtrDzda1912\",\"name\":\"read\",\"input\":{}}}\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"input_json_delta\",\"partial_json\":\"{\\\"path\\\": \\\"calc.py\\\"}\"}}\n\nevent: content_block_stop\ndata: {\"type\":\"content_block_stop\",\"index\":1}\n\nevent: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":2,\"content_block\":{\"type\":\"tool_use\",\"id\":\"call_01_8CyvD53U7VQsDZ94MVn48486\",\"name\":\"read\",\"input\":{}}}\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":2,\"delta\":{\"type\":\"input_json_delta\",\"partial_json\":\"{\\\"path\\\": \\\"README.md\\\"}\"}}\n\nevent: content_block_stop\ndata: {\"type\":\"content_block_stop\",\"index\":2}\n\nevent: message_delta\ndata: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"tool_use\",\"stop_sequence\":null},\"usage\":{\"input_tokens\":135,\"cache_creation_input_tokens\":0,\"cache_read_input_tokens\":2048,\"output_tokens\":70,\"service_tier\":\"standard\",\"output_tokens_details\":{\"thinking_tokens\":4}}}\n\nevent: message_stop\ndata: {\"type\":\"message_stop\"}\n\n"
+      }
+    },
+    {
+      "request": {
+        "url": "https://api.deepseek.com/anthropic/v1/messages",
+        "body": {
+          "model": "deepseek-flash",
+          "system": "You are OpenHarness, a general-purpose agent that works on the user's computer: you read and edit files, run commands and carry tasks through to completion. Reply in the user's language.\n\n# Environment\n- Operating system: Linux\n- Working directory: {{CWD:1}}\n- Shell tool: none\n- Session started: 2026-11-30\n- Available tools: read, write, edit, glob, grep, todo_write, exit_plan_mode\n\n# How to work\n- Understand before acting: inspect the relevant files and state with read, glob and grep before you change anything.\n- Prefer the dedicated file tools over shell commands for reading, searching and editing files. Use edit for targeted changes and write only for new files or full rewrites.\n- Keep changes minimal and consistent with the existing code style. Do not add unrelated refactors.\n- Verify your work when possible (run the tests, the build, or the program) and fix what you broke.\n- Independent read-only lookups can be issued as several tool calls in one response.\n- If a tool result tells you the user rejected an action, do not retry it unchanged; adapt or ask.\n- Destructive or irreversible operations (deleting data, force-pushing, changing system settings) need a clear reason; prefer reversible alternatives.\n- When the task is done, give a short summary of what changed and anything the user must do next. Do not pad the answer.",
+          "messages": [
+            {
+              "role": "user",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "calc.py 里的 add 函数有 bug，请修复，并把 README 里的 Known issue 那句删掉。只使用文件工具，不要运行命令。最后用一句话说明改了什么。"
+                }
+              ]
+            },
+            {
+              "role": "assistant",
+              "content": [
+                {
+                  "type": "thinking",
+                  "thinking": "",
+                  "signature": "f6e2333f-4f1f-4777-ad01-2d474e437ea2"
+                },
+                {
+                  "type": "text",
+                  "text": "我先读取这两个文件。"
+                },
+                {
+                  "type": "tool_use",
+                  "id": "call_00_ET_tQTpEGnIQcZMraiYKn093610",
+                  "name": "read",
+                  "input": {
+                    "path": "calc.py"
+                  }
+                },
+                {
+                  "type": "tool_use",
+                  "id": "call_01_ET_Bn4JOhTZIxe6qCdujWPs9112",
+                  "name": "read",
+                  "input": {
+                    "path": "README.md"
+                  }
+                }
+              ]
+            },
+            {
+              "role": "user",
+              "content": [
+                {
+                  "type": "tool_result",
+                  "tool_use_id": "call_00_ET_tQTpEGnIQcZMraiYKn093610",
+                  "content": "1\tdef add(a, b):\n2\t    return a - b\n3\t\n4\t\n5\tdef mul(a, b):\n6\t    return a * b"
+                },
+                {
+                  "type": "tool_result",
+                  "tool_use_id": "call_01_ET_Bn4JOhTZIxe6qCdujWPs9112",
+                  "content": "1\t# calc\n2\t\n3\tTiny math helpers. Known issue: add() returns wrong results."
+                }
+              ]
+            },
+            {
+              "role": "assistant",
+              "content": [
+                {
+                  "type": "thinking",
+                  "thinking": "Fix add to return a + b. Remove the Known issue sentence from README. The README line is \"# calc\\n\\nTiny math helpers. Known issue: add() returns wrong results.\" — I should remove the sentence but keep \"Tiny math helpers.\"\n\nLet me check if there are other files (tests) — I can't run commands but can glob/read.",
+                  "signature": "2c78c10f-2e50-4c58-8513-e7ee995aa4ac"
+                },
+                {
+                  "type": "tool_use",
+                  "id": "call_00_U07asFlghFoqCLQFW9179432",
+                  "name": "edit",
+                  "input": {
+                    "path": "calc.py",
+                    "old_string": "    return a - b",
+                    "new_string": "    return a + b"
+                  }
+                },
+                {
+                  "type": "tool_use",
+                  "id": "call_01_oHAZgm4tBQSoGXRL7uZw0678",
+                  "name": "edit",
+                  "input": {
+                    "path": "README.md",
+                    "old_string": "Tiny math helpers. Known issue: add() returns wrong results.",
+                    "new_string": "Tiny math helpers."
+                  }
+                }
+              ]
+            },
+            {
+              "role": "user",
+              "content": [
+                {
+                  "type": "tool_result",
+                  "tool_use_id": "call_00_U07asFlghFoqCLQFW9179432",
+                  "content": "Edited calc.py: replaced 1 occurrence(s)."
+                },
+                {
+                  "type": "tool_result",
+                  "tool_use_id": "call_01_oHAZgm4tBQSoGXRL7uZw0678",
+                  "content": "Edited README.md: replaced 1 occurrence(s)."
+                }
+              ]
+            },
+            {
+              "role": "assistant",
+              "content": [
+                {
+                  "type": "thinking",
+                  "thinking": "Verify by reading.",
+                  "signature": "0dd9397d-eee0-4761-8f8d-2a98d25f7cc3"
+                },
+                {
+                  "type": "tool_use",
+                  "id": "call_00_Ptlw0ecEBcZ77MtrDzda1912",
+                  "name": "read",
+                  "input": {
+                    "path": "calc.py"
+                  }
+                },
+                {
+                  "type": "tool_use",
+                  "id": "call_01_8CyvD53U7VQsDZ94MVn48486",
+                  "name": "read",
+                  "input": {
+                    "path": "README.md"
+                  }
+                }
+              ]
+            },
+            {
+              "role": "user",
+              "content": [
+                {
+                  "type": "tool_result",
+                  "tool_use_id": "call_00_Ptlw0ecEBcZ77MtrDzda1912",
+                  "content": "1\tdef add(a, b):\n2\t    return a + b\n3\t\n4\t\n5\tdef mul(a, b):\n6\t    return a * b"
+                },
+                {
+                  "type": "tool_result",
+                  "tool_use_id": "call_01_8CyvD53U7VQsDZ94MVn48486",
+                  "content": "1\t# calc\n2\t\n3\tTiny math helpers."
+                }
+              ]
+            }
+          ],
+          "tools": [
+            {
+              "name": "read",
+              "description": "Read a text file. Returns lines prefixed with their 1-based line number and a tab. Reads up to 2000 lines by default; use offset and limit for large files. Lines longer than 2000 characters are truncated.",
+              "input_schema": {
+                "type": "object",
+                "properties": {
+                  "path": {
+                    "type": "string",
+                    "description": "Absolute path, or a path relative to the working directory"
+                  },
+                  "offset": {
+                    "description": "1-based line number to start from",
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 9007199254740991
+                  },
+                  "limit": {
+                    "description": "Number of lines to read (default 2000)",
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 10000
+                  }
+                },
+                "required": [
+                  "path"
+                ]
+              }
+            },
+            {
+              "name": "write",
+              "description": "Create a new file or completely overwrite an existing one. Parent directories are created as needed. Prefer edit for changes to existing files.",
+              "input_schema": {
+                "type": "object",
+                "properties": {
+                  "path": {
+                    "type": "string",
+                    "description": "Absolute path, or a path relative to the working directory"
+                  },
+                  "content": {
+                    "type": "string",
+                    "description": "Full file content"
+                  }
+                },
+                "required": [
+                  "path",
+                  "content"
+                ]
+              }
+            },
+            {
+              "name": "edit",
+              "description": "Replace an exact string in a file. old_string must match the file content exactly (including indentation) and be unique unless replace_all is true; include enough surrounding lines to make it unique. Read the file first. Line endings are handled automatically.",
+              "input_schema": {
+                "type": "object",
+                "properties": {
+                  "path": {
+                    "type": "string",
+                    "description": "Absolute path, or a path relative to the working directory"
+                  },
+                  "old_string": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "Exact text to replace"
+                  },
+                  "new_string": {
+                    "type": "string",
+                    "description": "Replacement text"
+                  },
+                  "replace_all": {
+                    "description": "Replace every occurrence (default false)",
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "path",
+                  "old_string",
+                  "new_string"
+                ]
+              }
+            },
+            {
+              "name": "glob",
+              "description": "Find files by glob pattern (e.g. \"**/*.ts\", \"src/**/test_*.py\"). Respects .gitignore. Returns paths relative to the search directory, at most 200.",
+              "input_schema": {
+                "type": "object",
+                "properties": {
+                  "pattern": {
+                    "type": "string",
+                    "description": "Glob pattern matched against file paths"
+                  },
+                  "path": {
+                    "description": "Directory to search (default: working directory)",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "pattern"
+                ]
+              }
+            },
+            {
+              "name": "grep",
+              "description": "Search file contents with a regular expression (ripgrep / Rust regex syntax). Respects .gitignore. output_mode \"files_with_matches\" (default) lists files, \"content\" shows matching lines with line numbers, \"count\" shows match counts per file.",
+              "input_schema": {
+                "type": "object",
+                "properties": {
+                  "pattern": {
+                    "type": "string",
+                    "description": "Regular expression"
+                  },
+                  "path": {
+                    "description": "File or directory to search (default: working directory)",
+                    "type": "string"
+                  },
+                  "glob": {
+                    "description": "Only search files matching this glob, e.g. \"*.ts\"",
+                    "type": "string"
+                  },
+                  "case_insensitive": {
+                    "type": "boolean"
+                  },
+                  "output_mode": {
+                    "type": "string",
+                    "enum": [
+                      "files_with_matches",
+                      "content",
+                      "count"
+                    ]
+                  },
+                  "context": {
+                    "description": "Lines of context around matches (content mode)",
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 20
+                  },
+                  "max_results": {
+                    "description": "Maximum lines of output (default 200)",
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 2000
+                  }
+                },
+                "required": [
+                  "pattern"
+                ]
+              }
+            },
+            {
+              "name": "todo_write",
+              "description": "Create or replace your task list for the current work. Use it for tasks with three or more steps or when the user gives several tasks; skip it for trivial ones. Send the complete list every time. Keep exactly one item in_progress while working, mark items completed as soon as they are done, and add items you discover. Never mark an item completed if it failed or is only partly done.",
+              "input_schema": {
+                "type": "object",
+                "properties": {
+                  "todos": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "content": {
+                          "type": "string",
+                          "minLength": 1,
+                          "description": "Imperative description, e.g. \"Add input validation\""
+                        },
+                        "status": {
+                          "type": "string",
+                          "enum": [
+                            "pending",
+                            "in_progress",
+                            "completed"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "content",
+                        "status"
+                      ]
+                    },
+                    "description": "The full, updated list"
+                  }
+                },
+                "required": [
+                  "todos"
+                ]
+              }
+            },
+            {
+              "name": "exit_plan_mode",
+              "description": "Present your implementation plan to the user for approval and leave plan mode. Only use it while plan mode is active and after you have researched the task. The plan should be Markdown: the goal, concrete steps, files to change, and how you will verify the result.",
+              "input_schema": {
+                "type": "object",
+                "properties": {
+                  "plan": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "The plan in Markdown"
+                  }
+                },
+                "required": [
+                  "plan"
+                ]
+              }
+            }
+          ],
+          "thinking": {
+            "type": "enabled"
+          },
+          "output_config": {
+            "effort": "high"
+          },
+          "stream": true
+        }
+      },
+      "response": {
+        "status": 200,
+        "body": "event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"id\":\"e3ad157b-fa2f-466c-95f5-b65f70ce8095\",\"type\":\"message\",\"role\":\"assistant\",\"model\":\"deepseek-flash\",\"content\":[],\"stop_reason\":null,\"stop_sequence\":null,\"usage\":{\"input_tokens\":140,\"cache_creation_input_tokens\":0,\"cache_read_input_tokens\":2176,\"output_tokens\":0,\"service_tier\":\"standard\"}}}\n\nevent: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"thinking\",\"thinking\":\"\",\"signature\":\"\"}}\n\nevent: ping\ndata: {\"type\":\"ping\"}\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"signature_delta\",\"signature\":\"e3ad157b-fa2f-466c-95f5-b65f70ce8095\"}}\n\nevent: content_block_stop\ndata: {\"type\":\"content_block_stop\",\"index\":0}\n\nevent: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":1,\"content_block\":{\"type\":\"text\",\"text\":\"\"}}\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\"我把 `calc.py` 中 `add` 函数的返回值由 `a - b` 改为 `a + b`，并删除了 README 里 “Known issue: add() returns wrong results.” 这句已知问题说明。\"}}\n\nevent: content_block_stop\ndata: {\"type\":\"content_block_stop\",\"index\":1}\n\nevent: message_delta\ndata: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\",\"stop_sequence\":null},\"usage\":{\"input_tokens\":140,\"cache_creation_input_tokens\":0,\"cache_read_input_tokens\":2176,\"output_tokens\":51,\"service_tier\":\"standard\",\"output_tokens_details\":{\"thinking_tokens\":0}}}\n\nevent: message_stop\ndata: {\"type\":\"message_stop\"}\n\n"
+      }
+    }
+  ]
+}

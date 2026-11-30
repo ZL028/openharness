@@ -25,6 +25,8 @@ export interface RunConfig {
   apiKey: string
   baseURL: string | undefined
   showThinking: boolean
+  plan: boolean
+  compactThreshold: number
 }
 
 export interface CliOptions {
@@ -35,6 +37,7 @@ export interface CliOptions {
   mode?: string
   approval?: string
   hideThinking?: boolean
+  plan?: boolean
 }
 
 const EFFORTS = ['low', 'high', 'max'] as const
@@ -55,6 +58,8 @@ export function resolveConfig(options: CliOptions, interactive: boolean): RunCon
     apiKey: process.env.DEEPSEEK_API_KEY ?? '',
     baseURL: process.env.DEEPSEEK_BASE_URL,
     showThinking: !options.hideThinking,
+    plan: options.plan ?? false,
+    compactThreshold: Number(process.env.OPENHARNESS_COMPACT_TOKENS) || 200_000,
   }
 }
 

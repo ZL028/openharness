@@ -8,8 +8,11 @@ import {
   Session,
   type AgentEvent,
   type ApprovalHandler,
+  type Interaction,
+  type ToolDefinition,
 } from '@openharness/core'
 import { DeepSeekProvider, withRetry, type ModelProvider } from '@openharness/llm'
+import { loadMcpConfig, McpManager, type McpServerStatus } from '@openharness/mcp'
 import { builtinTools, detectShell } from '@openharness/tools'
 import { harnessHome, type RunConfig } from './config.ts'
 
@@ -18,14 +21,13 @@ export interface RuntimeOptions {
   resume?: string
   continueLatest?: boolean
   approvalHandler?: ApprovalHandler
+  interaction?: Interaction
   onEvent?: (event: AgentEvent) => void
   onRetry?: (info: { attempt: number; delayMs: number; error: unknown }) => void
   /** Injected for tests; defaults to DeepSeek. */
   provider?: ModelProvider
-}
-
-export function sessionStore(): JsonlSessionStore {
-  return new JsonlSessionStore(join(harnessHome(), 'sessions'))
+  /** Skip MCP servers (tests). */
+  mcp?: boolean
 }
 
 export interface Runtime {
@@ -33,9 +35,15 @@ export interface Runtime {
   session: Session
   permissions: PermissionGate
   resumed: boolean
+  mcp: { status: McpServerStatus[]; errors: string[] }
+  close(): Promise<void>
 }
 
-export function createRuntime(options: RuntimeOptions): Runtime {
+export function sessionStore(): JsonlSessionStore {
+  return new JsonlSessionStore(join(harnessHome(), 'sessions'))
+}
+
+export async function createRuntime(options: RuntimeOptions): Promise<Runtime> {
   const { config } = options
   let provider = options.provider
   if (!provider) {
@@ -63,8 +71,11 @@ export function createRuntime(options: RuntimeOptions): Runtime {
   // A resumed session keeps its original working directory and prompt date, so the cached prefix still matches.
   const cwd = session.meta.cwd
 
+  const mcpConfig = options.mcp === false ? { servers: {}, files: [], errors: [] } : loadMcpConfig({ home: harnessHome(), cwd })
+  const mcp = await McpManager.connect(mcpConfig.servers, { cwd })
+
   const shell = detectShell()
-  const tools = builtinTools(shell)
+  const tools: ToolDefinition[] = [...builtinTools(shell), ...mcp.tools()]
   const systemPrompt = buildSystemPrompt({
     cwd,
     platform: process.platform,
@@ -90,7 +101,9 @@ export function createRuntime(options: RuntimeOptions): Runtime {
     tools,
     permissions,
     spillDir: join(harnessHome(), 'spill', session.id),
+    compaction: { autoThresholdTokens: config.compactThreshold },
+    ...(options.interaction ? { interaction: options.interaction } : {}),
     ...(options.onEvent ? { onEvent: options.onEvent } : {}),
   })
-  return { agent, session, permissions, resumed }
+  return { agent, session, permissions, resumed, mcp: { status: mcp.status(), errors: mcpConfig.errors }, close: () => mcp.close() }
 }

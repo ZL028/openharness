@@ -1,16 +1,25 @@
 #!/usr/bin/env node
-import { createInterface } from 'node:readline/promises'
 import { styleText } from 'node:util'
 import type { PermissionMode } from '@openharness/core'
+import { loadMcpConfig, McpManager } from '@openharness/mcp'
 import { Command } from 'commander'
-import { loadEnvFiles, resolveConfig, type CliOptions, type RunConfig } from './config.ts'
-import { createTerminalApprover, TerminalRenderer } from './render.ts'
+import { harnessHome, loadEnvFiles, resolveConfig, type CliOptions, type RunConfig } from './config.ts'
+import { askLine, createTerminalApprover, createTerminalInteraction } from './interaction.ts'
+import { TerminalRenderer } from './render.ts'
 import { createRuntime, sessionStore, type Runtime } from './runtime.ts'
 
 interface SessionOptions extends CliOptions {
   resume?: string
   continue?: boolean
 }
+
+const CHAT_HELP = `命令：
+  /plan            进入计划模式（只调研，计划经你批准后再执行）
+  /plan off        退出计划模式
+  /mode <模式>     切换权限模式：read-only | workspace-write | full-access
+  /compact [重点]  压缩上下文
+  /help            显示帮助
+  /exit            退出`
 
 loadEnvFiles()
 
@@ -27,6 +36,7 @@ function withRunOptions(command: Command): Command {
     .option('--no-thinking', '关闭思考模式')
     .option('--mode <mode>', '权限模式：read-only | workspace-write | full-access（默认 workspace-write）')
     .option('--approval <policy>', '审批策略：ask | never（交互终端默认 ask，否则 never）')
+    .option('--plan', '以计划模式开始：先调研并提交计划，批准后再执行')
     .option('--hide-thinking', '不显示思考过程')
     .option('-r, --resume <id>', '恢复指定会话')
     .option('-c, --continue', '继续当前目录下最近的会话')
@@ -40,39 +50,43 @@ withRunOptions(program.command('run'))
     if (!prompt) throw new Error('请提供任务描述，例如：openharness run "列出当前目录的文件"')
     const interactive = Boolean(process.stdin.isTTY && process.stdout.isTTY)
     const config = resolveConfig(options, interactive)
-    const { runtime, renderer, setController } = start(config, options, interactive)
+    const { runtime, renderer, setController } = await start(config, options, interactive)
     const controller = new AbortController()
     setController(controller)
-    const result = await runtime.agent.runTurn(prompt, { signal: controller.signal })
+    try {
+      const result = await runtime.agent.runTurn(prompt, { signal: controller.signal })
+      process.exitCode = result.reason === 'completed' ? 0 : 1
+    } finally {
+      await runtime.close()
+    }
     renderer.notice(styleText('gray', `会话 ${runtime.session.id} · 继续对话：openharness run -r ${runtime.session.id} "..."`))
-    process.exitCode = result.reason === 'completed' ? 0 : 1
   })
 
 withRunOptions(program.command('chat'))
-  .description('交互式多轮对话（/exit 退出，/mode <模式> 切换权限模式）')
+  .description('交互式多轮对话（输入 /help 查看命令）')
   .action(async (options: SessionOptions) => {
     if (!process.stdin.isTTY) throw new Error('chat 需要交互式终端；非交互场景请使用 run')
     const config = resolveConfig(options, true)
-    const { runtime, renderer, setController } = start(config, options, true)
-    renderer.notice(styleText('gray', '输入任务开始对话；执行中按 Ctrl+C 取消本轮，空闲时按 Ctrl+C 或输入 /exit 退出。'))
-    for (;;) {
-      const line = await ask(styleText('green', '› '))
-      if (line === null) break
-      const text = line.trim()
-      if (!text) continue
-      if (text === '/exit' || text === '/quit') break
-      if (text.startsWith('/mode')) {
-        const mode = text.split(/\s+/)[1] as PermissionMode | undefined
-        if (mode === 'read-only' || mode === 'workspace-write' || mode === 'full-access') {
-          runtime.permissions.mode = mode
-          renderer.notice(styleText('gray', `权限模式：${mode}`))
-        } else renderer.notice(styleText('yellow', '用法：/mode read-only | workspace-write | full-access'))
-        continue
+    const { runtime, renderer, setController } = await start(config, options, true)
+    renderer.notice(styleText('gray', '输入任务开始对话，/help 查看命令；执行中按 Ctrl+C 取消本轮，空闲时按 Ctrl+C 退出。'))
+    try {
+      for (;;) {
+        const line = await askLine(styleText(runtime.agent.planMode ? 'magenta' : 'green', runtime.agent.planMode ? '计划 › ' : '› '), new AbortController().signal).catch(() => null)
+        if (line === null) break
+        const text = line.trim()
+        if (!text) continue
+        if (text === '/exit' || text === '/quit') break
+        if (text.startsWith('/')) {
+          await slashCommand(text, runtime, renderer, setController)
+          continue
+        }
+        const controller = new AbortController()
+        setController(controller)
+        await runtime.agent.runTurn(text, { signal: controller.signal })
+        setController(undefined)
       }
-      const controller = new AbortController()
-      setController(controller)
-      await runtime.agent.runTurn(text, { signal: controller.signal })
-      setController(undefined)
+    } finally {
+      await runtime.close()
     }
     renderer.notice(styleText('gray', `会话 ${runtime.session.id} 已保存`))
   })
@@ -90,7 +104,62 @@ program
     }
   })
 
-function start(config: RunConfig, options: SessionOptions, interactive: boolean) {
+program
+  .command('mcp')
+  .description('检查 MCP 服务器配置与连接（~/.openharness/mcp.json 与 <目录>/.openharness/mcp.json）')
+  .option('-C, --cwd <dir>', '工作目录（默认当前目录）')
+  .action(async (options: { cwd?: string }) => {
+    const cwd = options.cwd ?? process.cwd()
+    const config = loadMcpConfig({ home: harnessHome(), cwd })
+    for (const error of config.errors) console.log(styleText('red', `配置错误：${error}`))
+    if (Object.keys(config.servers).length === 0) {
+      console.log('没有配置 MCP 服务器。示例：{ "mcpServers": { "fs": { "command": "npx", "args": ["-y", "@modelcontextprotocol/server-filesystem", "."] } } }')
+      return
+    }
+    console.log(styleText('gray', `配置文件：${config.files.join(', ')}`))
+    const manager = await McpManager.connect(config.servers, { cwd })
+    for (const server of manager.status()) {
+      const head = server.connected ? styleText('green', '✔') : styleText('red', '✘')
+      console.log(`${head} ${styleText('bold', server.name)} (${server.transport})${server.error ? styleText('red', ` ${server.error}`) : styleText('gray', ` ${server.tools.length} 个工具`)}`)
+      for (const tool of server.tools) console.log(styleText('gray', `    ${tool}`))
+    }
+    await manager.close()
+  })
+
+async function slashCommand(text: string, runtime: Runtime, renderer: TerminalRenderer, setController: (c: AbortController | undefined) => void): Promise<void> {
+  const [command, ...rest] = text.split(/\s+/)
+  const arg = rest.join(' ')
+  switch (command) {
+    case '/help':
+      renderer.notice(CHAT_HELP)
+      return
+    case '/plan':
+      runtime.agent.setPlanMode(arg !== 'off')
+      return
+    case '/mode':
+      if (arg === 'read-only' || arg === 'workspace-write' || arg === 'full-access') {
+        runtime.permissions.mode = arg as PermissionMode
+        renderer.notice(styleText('gray', `权限模式：${arg}`))
+      } else renderer.notice(styleText('yellow', '用法：/mode read-only | workspace-write | full-access'))
+      return
+    case '/compact': {
+      const controller = new AbortController()
+      setController(controller)
+      try {
+        await runtime.agent.compact({ signal: controller.signal, ...(arg ? { focus: arg } : {}) })
+      } catch (error) {
+        renderer.notice(styleText('red', `压缩失败：${error instanceof Error ? error.message : String(error)}`))
+      } finally {
+        setController(undefined)
+      }
+      return
+    }
+    default:
+      renderer.notice(styleText('yellow', `未知命令 ${command}，输入 /help 查看命令`))
+  }
+}
+
+async function start(config: RunConfig, options: SessionOptions, interactive: boolean) {
   const renderer = new TerminalRenderer({ showThinking: config.showThinking })
   let controller: AbortController | undefined
   let interrupts = 0
@@ -100,11 +169,12 @@ function start(config: RunConfig, options: SessionOptions, interactive: boolean)
     renderer.notice(styleText('yellow', '正在取消…（再按一次 Ctrl+C 强制退出）'))
     cancel()
   })
-  const runtime: Runtime = createRuntime({
+  const runtime = await createRuntime({
     config,
     ...(options.resume ? { resume: options.resume } : {}),
     ...(options.continue ? { continueLatest: true } : {}),
     ...(interactive && config.approval === 'ask' ? { approvalHandler: createTerminalApprover(renderer, cancel) } : {}),
+    ...(interactive ? { interaction: createTerminalInteraction(renderer, cancel) } : {}),
     onEvent: (event) => renderer.handle(event),
     onRetry: ({ attempt, delayMs, error }) =>
       renderer.notice(styleText('yellow', `请求失败，${Math.round(delayMs / 1000)}s 后重试（第 ${attempt} 次）：${error instanceof Error ? error.message : String(error)}`)),
@@ -112,6 +182,11 @@ function start(config: RunConfig, options: SessionOptions, interactive: boolean)
   renderer.notice(
     styleText('gray', `${runtime.resumed ? '恢复会话' : '新会话'} ${runtime.session.id} · ${config.model} · 思考 ${config.thinking ? config.effort : '关'} · ${config.mode} · 审批 ${config.approval}\n目录 ${runtime.session.meta.cwd}`),
   )
+  if (config.plan) runtime.agent.setPlanMode(true)
+  for (const error of runtime.mcp.errors) renderer.notice(styleText('red', `MCP 配置错误：${error}`))
+  for (const server of runtime.mcp.status) {
+    renderer.notice(server.connected ? styleText('gray', `MCP ${server.name}：${server.tools.length} 个工具`) : styleText('red', `MCP ${server.name} 连接失败：${server.error}`))
+  }
   return {
     runtime,
     renderer,
@@ -119,19 +194,6 @@ function start(config: RunConfig, options: SessionOptions, interactive: boolean)
       controller = next
       interrupts = 0
     },
-  }
-}
-
-async function ask(question: string): Promise<string | null> {
-  const rl = createInterface({ input: process.stdin, output: process.stdout })
-  const interrupt = new AbortController()
-  rl.on('SIGINT', () => interrupt.abort())
-  try {
-    return await rl.question(question, { signal: interrupt.signal })
-  } catch {
-    return null
-  } finally {
-    rl.close()
   }
 }
 
