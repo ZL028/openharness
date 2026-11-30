@@ -1,0 +1,13 @@
+{
+  "name": "@openharness/llm",
+  "version": "0.1.0",
+  "description": "Provider-neutral model types and the DeepSeek Messages (Anthropic-format) streaming adapter",
+  "license": "Apache-2.0",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "eventsource-parser": "3.1.0"
+  }
+}

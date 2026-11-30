@@ -1,0 +1,96 @@
+import { join } from 'node:path'
+import {
+  Agent,
+  buildSystemPrompt,
+  JsonlSessionStore,
+  loadProjectInstructions,
+  PermissionGate,
+  Session,
+  type AgentEvent,
+  type ApprovalHandler,
+} from '@openharness/core'
+import { DeepSeekProvider, withRetry, type ModelProvider } from '@openharness/llm'
+import { builtinTools, detectShell } from '@openharness/tools'
+import { harnessHome, type RunConfig } from './config.ts'
+
+export interface RuntimeOptions {
+  config: RunConfig
+  resume?: string
+  continueLatest?: boolean
+  approvalHandler?: ApprovalHandler
+  onEvent?: (event: AgentEvent) => void
+  onRetry?: (info: { attempt: number; delayMs: number; error: unknown }) => void
+  /** Injected for tests; defaults to DeepSeek. */
+  provider?: ModelProvider
+}
+
+export function sessionStore(): JsonlSessionStore {
+  return new JsonlSessionStore(join(harnessHome(), 'sessions'))
+}
+
+export interface Runtime {
+  agent: Agent
+  session: Session
+  permissions: PermissionGate
+  resumed: boolean
+}
+
+export function createRuntime(options: RuntimeOptions): Runtime {
+  const { config } = options
+  let provider = options.provider
+  if (!provider) {
+    if (!config.apiKey) throw new Error('缺少 DEEPSEEK_API_KEY：请在环境变量、~/.openharness/.env 或当前目录的 .env 中设置')
+    provider = withRetry(
+      new DeepSeekProvider({ apiKey: config.apiKey, ...(config.baseURL ? { baseURL: config.baseURL } : {}) }),
+      options.onRetry ? { onRetry: options.onRetry } : {},
+    )
+  }
+
+  const store = sessionStore()
+  let session: Session
+  let resumed = false
+  if (options.resume) {
+    session = Session.load(store, options.resume)
+    resumed = true
+  } else if (options.continueLatest) {
+    const latest = store.list().find((s) => s.cwd.toLowerCase() === config.cwd.toLowerCase())
+    if (!latest) throw new Error(`没有找到目录 ${config.cwd} 下的历史会话`)
+    session = Session.load(store, latest.id)
+    resumed = true
+  } else {
+    session = Session.create({ cwd: config.cwd, store })
+  }
+  // A resumed session keeps its original working directory and prompt date, so the cached prefix still matches.
+  const cwd = session.meta.cwd
+
+  const shell = detectShell()
+  const tools = builtinTools(shell)
+  const systemPrompt = buildSystemPrompt({
+    cwd,
+    platform: process.platform,
+    shellTool: `${shell.toolName} (${shell.executable})`,
+    toolNames: tools.map((t) => t.name),
+    date: session.meta.createdAt.slice(0, 10),
+    projectInstructions: loadProjectInstructions(cwd, harnessHome()),
+  })
+  const permissions = new PermissionGate({
+    mode: config.mode,
+    policy: config.approval,
+    cwd,
+    ...(options.approvalHandler ? { handler: options.approvalHandler } : {}),
+  })
+  const agent = new Agent({
+    provider,
+    model: config.model,
+    effort: config.effort,
+    thinking: config.thinking,
+    session,
+    cwd,
+    systemPrompt,
+    tools,
+    permissions,
+    spillDir: join(harnessHome(), 'spill', session.id),
+    ...(options.onEvent ? { onEvent: options.onEvent } : {}),
+  })
+  return { agent, session, permissions, resumed }
+}

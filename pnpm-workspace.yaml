@@ -1,0 +1,10 @@
+packages:
+  - packages/*
+  - apps/*
+
+# pnpm blocks dependency install scripts unless they are reviewed here.
+allowBuilds:
+  # Native bundler binary used by tsx and vitest.
+  esbuild: true
+  # Its postinstall only downloads ripgrep; the binary already ships in the platform package.
+  '@vscode/ripgrep': false

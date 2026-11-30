@@ -1,0 +1,107 @@
+import { isAbsolute, relative, resolve } from 'node:path'
+import { commandPrefix, dangerousReason, isReadOnlyCommand } from './command-safety.ts'
+import type { PermissionRequest } from './tool.ts'
+
+/** What the agent may do without asking. Mirrors the Codex / DeepSeek Harness modes. */
+export type PermissionMode = 'read-only' | 'workspace-write' | 'full-access'
+
+/** `ask` prompts a human; `never` rejects everything that would need a prompt (CI, unattended runs). */
+export type ApprovalPolicy = 'ask' | 'never'
+
+export type ApprovalDecision = 'allow_once' | 'allow_always' | 'reject'
+
+export interface ApprovalRequest {
+  callId: string
+  tool: string
+  reason: string
+  request: PermissionRequest
+  /** Whether "always allow" may be offered for this request. */
+  rememberable: boolean
+}
+
+export interface ApprovalAnswer {
+  decision: ApprovalDecision
+  feedback?: string
+}
+
+export type ApprovalHandler = (request: ApprovalRequest, signal: AbortSignal) => Promise<ApprovalAnswer>
+
+export type PermissionVerdict =
+  | { allowed: true; by: 'policy' | 'user' | 'session-rule' }
+  | { allowed: false; by: 'policy' | 'user'; message: string }
+
+export interface PermissionGateOptions {
+  mode: PermissionMode
+  policy: ApprovalPolicy
+  cwd: string
+  handler?: ApprovalHandler
+}
+
+type Evaluation = { action: 'allow' } | { action: 'ask'; reason: string; rememberKey: string | null }
+
+/**
+ * Decides whether a tool call may proceed. Fails closed: with no handler, a
+ * `never` policy, a rejection or an aborted prompt, the call is denied.
+ */
+export class PermissionGate {
+  mode: PermissionMode
+  policy: ApprovalPolicy
+  readonly #cwd: string
+  readonly #handler: ApprovalHandler | undefined
+  readonly #sessionRules = new Set<string>()
+
+  constructor(options: PermissionGateOptions) {
+    this.mode = options.mode
+    this.policy = options.policy
+    this.#cwd = resolve(options.cwd)
+    this.#handler = options.handler
+  }
+
+  evaluate(request: PermissionRequest): Evaluation {
+    if (request.kind === 'write') {
+      if (this.mode === 'read-only') return { action: 'ask', reason: 'writes a file while the session is read-only', rememberKey: 'write:any' }
+      if (this.mode === 'full-access') return { action: 'allow' }
+      const outside = request.paths.filter((p) => !isInside(this.#cwd, p))
+      if (outside.length === 0) return { action: 'allow' }
+      return { action: 'ask', reason: `writes outside the workspace: ${outside.join(', ')}`, rememberKey: 'write:outside' }
+    }
+    const danger = dangerousReason(request.command)
+    if (danger) return { action: 'ask', reason: `is a high-risk command (${danger})`, rememberKey: null }
+    if (this.mode === 'full-access' || isReadOnlyCommand(request.command)) return { action: 'allow' }
+    return { action: 'ask', reason: 'runs a command that may change the system', rememberKey: `exec:${commandPrefix(request.command)}` }
+  }
+
+  async check(tool: string, callId: string, request: PermissionRequest, signal: AbortSignal): Promise<PermissionVerdict> {
+    const evaluation = this.evaluate(request)
+    if (evaluation.action === 'allow') return { allowed: true, by: 'policy' }
+    if (evaluation.rememberKey && this.#sessionRules.has(evaluation.rememberKey)) return { allowed: true, by: 'session-rule' }
+    if (this.policy === 'never') {
+      return {
+        allowed: false,
+        by: 'policy',
+        message: `Denied without asking: this session runs with approval policy "never" and permission mode "${this.mode}", and this action needs approval because it ${evaluation.reason}. Read-only actions (reading files, searching, read-only commands such as git status or Get-ChildItem) still work. Do not retry variations of this action; finish what you can and tell the user ${this.mode === 'full-access' ? 'it needs an interactive session where a human can approve it' : 'it can be re-run interactively or with a broader permission mode (e.g. --mode full-access)'}.`,
+      }
+    }
+    if (!this.#handler) return { allowed: false, by: 'policy', message: `No approval channel is available (${evaluation.reason}).` }
+
+    let answer: ApprovalAnswer
+    try {
+      answer = await this.#handler({ callId, tool, reason: evaluation.reason, request, rememberable: evaluation.rememberKey !== null }, signal)
+    } catch {
+      return { allowed: false, by: 'user', message: 'The approval prompt was cancelled.' }
+    }
+    if (answer.decision === 'reject') {
+      const feedback = answer.feedback?.trim()
+      return { allowed: false, by: 'user', message: `The user rejected this action.${feedback ? ` User feedback: ${feedback}` : ''}` }
+    }
+    if (answer.decision === 'allow_always' && evaluation.rememberKey) this.#sessionRules.add(evaluation.rememberKey)
+    return { allowed: true, by: 'user' }
+  }
+}
+
+function isInside(root: string, target: string): boolean {
+  const rel = relative(root, resolve(root, target))
+  if (rel === '') return true
+  const normalized = process.platform === 'win32' ? rel.toLowerCase() : rel
+  return !normalized.startsWith('..') && !isAbsolute(normalized)
+}

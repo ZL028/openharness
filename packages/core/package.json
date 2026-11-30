@@ -1,0 +1,14 @@
+{
+  "name": "@openharness/core",
+  "version": "0.1.0",
+  "description": "Agent loop, append-only session log, tool pipeline, permissions and guards",
+  "license": "Apache-2.0",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@openharness/llm": "workspace:*",
+    "zod": "4.6.6"
+  }
+}

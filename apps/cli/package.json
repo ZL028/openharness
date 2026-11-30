@@ -1,0 +1,16 @@
+{
+  "name": "@openharness/cli",
+  "version": "0.1.0",
+  "description": "OpenHarness command line: headless runs, interactive chat and session management",
+  "license": "Apache-2.0",
+  "type": "module",
+  "bin": {
+    "openharness": "./src/bin.ts"
+  },
+  "dependencies": {
+    "@openharness/core": "workspace:*",
+    "@openharness/llm": "workspace:*",
+    "@openharness/tools": "workspace:*",
+    "commander": "15.0.0"
+  }
+}

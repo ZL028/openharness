@@ -1,0 +1,15 @@
+{
+  "name": "@openharness/tools",
+  "version": "0.1.0",
+  "description": "Built-in tools: shell, file read/write/edit, glob and grep",
+  "license": "Apache-2.0",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@openharness/core": "workspace:*",
+    "@vscode/ripgrep": "1.18.0",
+    "zod": "4.6.6"
+  }
+}
