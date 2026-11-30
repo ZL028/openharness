@@ -1,0 +1,15 @@
+{
+  "name": "@openharness/app",
+  "version": "0.1.0",
+  "private": true,
+  "description": "OpenHarness desktop app: an Electron shell around the local web server and web client",
+  "license": "Apache-2.0",
+  "type": "module",
+  "main": "main.mjs",
+  "scripts": {
+    "start": "electron ."
+  },
+  "devDependencies": {
+    "electron": "45.4.1"
+  }
+}

@@ -8,3 +8,5 @@ allowBuilds:
   esbuild: true
   # Its postinstall only downloads ripgrep; the binary already ships in the platform package.
   '@vscode/ripgrep': false
+  # Downloads the Electron binary for the desktop app.
+  electron: true

@@ -123,8 +123,9 @@ export class JsonlSessionStore implements SessionStore {
       try {
         const events = this.load(id)
         const meta = events[0]
-        if (meta?.type !== 'session_meta') continue
-        const firstUser = events.find((event) => event.type === 'user_message')
+        // Subagent sessions are reached through their parent, not listed on their own.
+        if (meta?.type !== 'session_meta' || meta.parent) continue
+        const firstUser = events.find((event) => event.type === 'user_message' && event.source === 'user')
         const title = firstUser?.type === 'user_message' ? firstUser.content.find((b) => b.type === 'text')?.text ?? '' : ''
         summaries.push({
           id,

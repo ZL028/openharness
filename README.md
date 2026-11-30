@@ -48,6 +48,10 @@ pnpm web -C D:\projects\demo
 # 无界面执行一个任务
 pnpm oh run "统计当前目录下各类文件的数量"
 
+# 桌面版（Electron 窗口，内部复用同一个本机服务和 Web 界面）
+pnpm build:web
+pnpm desktop
+
 # 浏览器 / 桌面操作（可与 web、chat 一起用）
 pnpm oh run --browser "打开 https://example.com 并总结页面内容"
 pnpm oh chat --desktop
@@ -118,6 +122,7 @@ API Key 也可以放在 `~/.openharness/.env`。会话保存在 `~/.openharness/
 设计决策与原理详见 [docs/architecture.md](docs/architecture.md)。
 
 ```
+apps/app            Electron 桌面版：启动本机服务并在加固的窗口中加载（禁用 Node 集成、沙箱、外部链接交给系统浏览器）
 apps/web            Web 客户端：React 19、Zustand + Immer、CSS Modules、micromark + shiki、xterm.js
 apps/cli            命令行：run / chat / web / sessions / mcp；web 子命令内含本机 HTTP + WebSocket 服务与会话中枢
 packages/protocol   前后端协议：JSON-RPC 方法与通知、事件与交互类型、时间线 reducer（不依赖 Node）
@@ -160,7 +165,7 @@ pnpm dev:web
 - [x] P2 Web 界面（WebSocket + JSON-RPC，React 19）
 - [x] P3 浏览器（Playwright MCP）与 Windows 桌面操作
 - [x] P4 `run_code`、长任务外层循环、后台任务、会话统计（定时任务与 OpenTelemetry 导出待做）
-- [ ] P5 Electron 桌面版、文档站
+- [x] P5 Electron 桌面版、设计文档、CI（演示视频待录制）
 
 ## 致谢
 
