@@ -52,6 +52,9 @@ pnpm oh run "统计当前目录下各类文件的数量"
 pnpm build:web
 pnpm desktop
 
+# 打包 Windows 安装包（输出 apps/app/release/OpenHarness-Setup-<版本>.exe）
+pnpm dist:desktop
+
 # 浏览器 / 桌面操作（可与 web、chat 一起用）
 pnpm oh run --browser "打开 https://example.com 并总结页面内容"
 pnpm oh chat --desktop
@@ -74,6 +77,10 @@ pnpm oh sessions
 ```
 
 API Key 也可以放在 `~/.openharness/.env`。会话保存在 `~/.openharness/sessions/`（可用 `OPENHARNESS_HOME` 修改）。
+
+### Windows 安装包
+
+`pnpm dist:desktop` 会把服务端用 esbuild 打成单个文件，连同 Web 前端、ripgrep、桌面辅助脚本和 `run_code` 运行器一起放进 NSIS 安装包，由 Electron 自带的 Node 运行，**安装后不需要另装 Node**（只有 `--browser` 的 Playwright MCP 需要 `npx`）。首次启动若没有 API Key，会自动创建并打开 `~/.openharness/.env` 供填写。国内网络可先设置 `ELECTRON_MIRROR` 与 `ELECTRON_BUILDER_BINARIES_MIRROR` 为 npmmirror 镜像。
 
 ### Web 界面与安全
 

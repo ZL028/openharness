@@ -2,7 +2,7 @@ import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
 import { join } from 'node:path'
 import { createInterface } from 'node:readline'
 
-export const HELPER_SCRIPT = join(import.meta.dirname, '..', 'helper', 'desktop-helper.ps1')
+export const HELPER_SCRIPT = process.env.OPENHARNESS_DESKTOP_HELPER || join(import.meta.dirname, '..', 'helper', 'desktop-helper.ps1')
 
 interface Pending {
   resolve: (value: unknown) => void

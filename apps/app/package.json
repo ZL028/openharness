@@ -3,13 +3,57 @@
   "version": "0.1.0",
   "private": true,
   "description": "OpenHarness desktop app: an Electron shell around the local web server and web client",
+  "author": "ZL028",
   "license": "Apache-2.0",
   "type": "module",
   "main": "main.mjs",
   "scripts": {
-    "start": "electron ."
+    "start": "electron .",
+    "build": "node scripts/build.mjs",
+    "dist": "node scripts/build.mjs && electron-builder --win --x64"
   },
   "devDependencies": {
-    "electron": "45.4.1"
+    "electron": "45.4.1",
+    "electron-builder": "26.18.1",
+    "esbuild": "0.28.2"
+  },
+  "build": {
+    "appId": "io.github.zl028.openharness",
+    "productName": "OpenHarness",
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "main.mjs",
+      "package.json"
+    ],
+    "extraResources": [
+      {
+        "from": "build",
+        "to": ".",
+        "filter": [
+          "**/*"
+        ]
+      }
+    ],
+    "npmRebuild": false,
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "shortcutName": "OpenHarness",
+      "artifactName": "OpenHarness-Setup-${version}.${ext}"
+    }
   }
 }

@@ -10,3 +10,5 @@ allowBuilds:
   '@vscode/ripgrep': false
   # Downloads the Electron binary for the desktop app.
   electron: true
+  # Squirrel.Windows helper pulled in by electron-builder; the installer is built with NSIS instead.
+  electron-winstaller: false

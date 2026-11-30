@@ -8,7 +8,7 @@ import { runProcess } from './process.ts'
 const MAX_FILES = 200
 
 /** The packaged ripgrep binary, so no system install is required. */
-export const RIPGREP_PATH = rgPath
+export const RIPGREP_PATH = process.env.OPENHARNESS_RG_PATH || rgPath
 
 async function searchRoot(cwd: string, path: string | undefined): Promise<string | { error: string }> {
   const root = resolvePath(cwd, path ?? '.')
@@ -29,7 +29,7 @@ export const globTool = defineTool({
   async execute(input, context) {
     const root = await searchRoot(context.cwd, input.path)
     if (typeof root !== 'string') return { content: root.error, isError: true }
-    const result = await runProcess(rgPath, ['--files', '--hidden', '--glob', '!.git', '--glob', input.pattern], { cwd: root, signal: context.signal, timeoutMs: 60_000 })
+    const result = await runProcess(RIPGREP_PATH, ['--files', '--hidden', '--glob', '!.git', '--glob', input.pattern], { cwd: root, signal: context.signal, timeoutMs: 60_000 })
     if (result.exitCode !== 0 && result.exitCode !== 1) return { content: `glob failed: ${result.output.trim()}`, isError: true }
     const files = result.stdout.split(/\r?\n/).filter(Boolean).map((f) => f.replaceAll('\\', '/')).toSorted()
     if (files.length === 0) return { content: 'No files matched.' }
@@ -67,7 +67,7 @@ export const grepTool = defineTool({
     if (input.case_insensitive) args.push('--ignore-case')
     if (input.glob) args.push('--glob', input.glob)
     args.push('--regexp', input.pattern, '--', root)
-    const result = await runProcess(rgPath, args, { cwd: context.cwd, signal: context.signal, timeoutMs: 60_000 })
+    const result = await runProcess(RIPGREP_PATH, args, { cwd: context.cwd, signal: context.signal, timeoutMs: 60_000 })
     if (result.exitCode === 1) return { content: 'No matches found.' }
     if (result.exitCode !== 0) return { content: `grep failed: ${result.output.trim()}`, isError: true }
     const lines = result.stdout.split(/\r?\n/).filter(Boolean)

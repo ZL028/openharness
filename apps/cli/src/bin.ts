@@ -165,7 +165,7 @@ program
       config,
       host: options.host,
       port: Number(options.port),
-      staticDir: join(import.meta.dirname, '..', '..', 'web', 'dist'),
+      staticDir: process.env.OPENHARNESS_WEB_DIST || join(import.meta.dirname, '..', '..', 'web', 'dist'),
       ...(options.dev ? { allowedOrigins: devOrigins } : {}),
     })
     const url = options.dev ? `http://localhost:5173/#token=${server.token}` : server.url
@@ -296,7 +296,8 @@ async function readStdin(): Promise<string> {
   return Buffer.concat(chunks).toString('utf8')
 }
 
-program.parseAsync().catch((error: unknown) => {
+// `from: 'node'` keeps argv parsing identical when the bundled server runs inside Electron (ELECTRON_RUN_AS_NODE).
+program.parseAsync(process.argv, { from: 'node' }).catch((error: unknown) => {
   console.error(styleText('red', error instanceof Error ? error.message : String(error)))
   process.exit(1)
 })

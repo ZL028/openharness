@@ -25,6 +25,7 @@ pnpm check         # all of the above
 pnpm oh run "task" # real run; needs DEEPSEEK_API_KEY in .env or ~/.openharness/.env
 pnpm record        # re-record replay cassettes against the real API (needs the key)
 pnpm build:web     # build apps/web/dist (served by `pnpm web`)
+pnpm dist:desktop  # Windows installer in apps/app/release (bundles the server with esbuild; set ELECTRON_MIRROR / ELECTRON_BUILDER_BINARIES_MIRROR to npmmirror on slow networks)
 pnpm web           # start the web UI (needs the key); `--dev` + `pnpm dev:web` for HMR
 ```
 

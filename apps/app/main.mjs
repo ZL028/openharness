@@ -2,7 +2,7 @@
 // reads the tokenised URL it prints, and shows the web client in a hardened
 // window. The UI is the same as `openharness web`; nothing is duplicated.
 import { spawn } from 'node:child_process'
-import { existsSync } from 'node:fs'
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -16,18 +16,53 @@ let origin = ''
 
 if (!app.requestSingleInstanceLock()) app.quit()
 
+const flags = process.argv.filter((a) => a === '--browser' || a === '--desktop')
+
+/**
+ * Packaged: Electron's own Node runs the bundled server from resources/, so no
+ * Node install is needed. Development: the system Node runs the TypeScript
+ * sources through tsx.
+ */
+function serverCommand() {
+  const args = ['web', '--no-open', '--port', '0', '-C', homedir(), ...flags]
+  if (app.isPackaged) {
+    const res = process.resourcesPath
+    return {
+      command: process.execPath,
+      args: [join(res, 'server', 'server.mjs'), ...args],
+      cwd: res,
+      env: {
+        ...process.env,
+        ELECTRON_RUN_AS_NODE: '1',
+        OPENHARNESS_WEB_DIST: join(res, 'web'),
+        OPENHARNESS_RG_PATH: join(res, 'bin', 'rg.exe'),
+        OPENHARNESS_DESKTOP_HELPER: join(res, 'helper', 'desktop-helper.ps1'),
+        OPENHARNESS_RUN_CODE_RUNNER: join(res, 'server', 'run-code-runner.mjs'),
+      },
+    }
+  }
+  if (!existsSync(join(root, 'apps', 'web', 'dist', 'index.html'))) throw new Error('Web 客户端尚未构建，请先在项目根目录运行：pnpm build:web')
+  return { command: 'node', args: [tsx, cli, ...args], cwd: root, env: process.env }
+}
+
+const ENV_TEMPLATE = '# OpenHarness 配置：填入 DeepSeek API Key 后保存，再重新打开 OpenHarness。\nDEEPSEEK_API_KEY=\n'
+
+/** First run without a key: create ~/.openharness/.env and open it for the user. */
+async function offerKeySetup() {
+  const dir = join(homedir(), '.openharness')
+  const file = join(dir, '.env')
+  if (!existsSync(file)) {
+    mkdirSync(dir, { recursive: true })
+    writeFileSync(file, ENV_TEMPLATE, 'utf8')
+  }
+  await dialog.showMessageBox({ type: 'info', title: 'OpenHarness', message: '需要 DeepSeek API Key', detail: `请在打开的文件中填写 DEEPSEEK_API_KEY，保存后重新启动 OpenHarness。\n\n${file}` })
+  await shell.openPath(file)
+}
+
 function startServer() {
   return new Promise((resolve, reject) => {
-    if (!existsSync(join(root, 'apps', 'web', 'dist', 'index.html'))) {
-      reject(new Error('Web 客户端尚未构建，请先在项目根目录运行：pnpm build:web'))
-      return
-    }
-    // The system Node (24+) runs the server so run_code can use `node --permission`.
-    server = spawn('node', [tsx, cli, 'web', '--no-open', '--port', '0', '-C', homedir(), ...process.argv.filter((a) => a === '--browser' || a === '--desktop')], {
-      cwd: root,
-      windowsHide: true,
-      stdio: ['ignore', 'pipe', 'pipe'],
-    })
+    const { command, args, cwd, env } = serverCommand()
+    server = spawn(command, args, { cwd, env, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] })
     let output = ''
     const timer = setTimeout(() => reject(new Error(`服务启动超时：\n${output.slice(-2000)}`)), 60_000)
     const onData = (chunk) => {
@@ -82,7 +117,9 @@ app.whenReady().then(async () => {
   try {
     createWindow(await startServer())
   } catch (error) {
-    dialog.showErrorBox('OpenHarness 启动失败', error instanceof Error ? error.message : String(error))
+    const message = error instanceof Error ? error.message : String(error)
+    if (message.includes('DEEPSEEK_API_KEY')) await offerKeySetup()
+    else dialog.showErrorBox('OpenHarness 启动失败', message)
     app.quit()
   }
 })

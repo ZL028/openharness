@@ -4,7 +4,7 @@ import { createInterface } from 'node:readline'
 import { z } from 'zod'
 import { defineTool, resultText, type ToolDefinition, type ToolResult } from './tool.ts'
 
-export const RUN_CODE_RUNNER = join(import.meta.dirname, 'run-code-runner.mjs')
+export const RUN_CODE_RUNNER = process.env.OPENHARNESS_RUN_CODE_RUNNER || join(import.meta.dirname, 'run-code-runner.mjs')
 const DEFAULT_TIMEOUT_MS = 120_000
 const MAX_CALLS = 200
 const MAX_LOG = 20_000

@@ -18,6 +18,7 @@
     "dev:web": "pnpm --filter @openharness/web dev",
     "web": "tsx apps/cli/src/bin.ts web",
     "desktop": "pnpm --filter @openharness/app start",
+    "dist:desktop": "pnpm build:web && pnpm --filter @openharness/app dist",
     "lint": "oxlint .",
     "check": "pnpm run typecheck && pnpm run lint && pnpm run test"
   },
