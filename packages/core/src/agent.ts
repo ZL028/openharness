@@ -70,6 +70,7 @@ export type AgentEvent =
   | { type: 'tool_use_start'; id: string; name: string }
   | { type: 'assistant_message'; content: AssistantBlock[]; usage: Usage }
   | { type: 'tool_call'; id: string; name: string; input: unknown; label: string }
+  | { type: 'tool_output'; id: string; text: string }
   | { type: 'tool_result'; id: string; name: string; content: ToolResultContent; isError: boolean; durationMs: number }
   | { type: 'step_retry'; attempt: number; error: string }
   | { type: 'plan_mode'; active: boolean }
@@ -129,6 +130,10 @@ export class Agent {
 
   get toolSpecs(): readonly ToolSpec[] {
     return this.#toolSpecs
+  }
+
+  get tools(): readonly ToolDefinition[] {
+    return this.#options.tools
   }
 
   get depth(): number {
@@ -338,6 +343,7 @@ export class Agent {
       callId: call.id,
       signal,
       agent: this.#handle(call.id),
+      onOutput: (text) => this.#emit({ type: 'tool_output', id: call.id, text }),
       ...(this.#options.interaction ? { interaction: this.#options.interaction } : {}),
     }
     // Announce the call before any approval prompt so UIs can show what is being asked about.

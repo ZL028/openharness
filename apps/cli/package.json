@@ -11,7 +11,13 @@
     "@openharness/core": "workspace:*",
     "@openharness/llm": "workspace:*",
     "@openharness/mcp": "workspace:*",
+    "@openharness/protocol": "workspace:*",
     "@openharness/tools": "workspace:*",
-    "commander": "15.0.0"
+    "commander": "15.0.0",
+    "ws": "8.23.0",
+    "zod": "4.6.6"
+  },
+  "devDependencies": {
+    "@types/ws": "8.18.2"
   }
 }

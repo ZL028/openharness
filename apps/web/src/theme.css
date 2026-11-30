@@ -1,0 +1,88 @@
+:root {
+  color-scheme: light dark;
+  --bg: light-dark(#f7f7f8, #0f1115);
+  --surface: light-dark(#ffffff, #171a21);
+  --surface-2: light-dark(#f1f2f4, #1e222b);
+  --surface-3: light-dark(#e7e9ed, #272c37);
+  --border: light-dark(#e3e5e9, #2a2f3a);
+  --border-strong: light-dark(#cdd1d8, #3a4150);
+  --text: light-dark(#1c1f24, #e6e8ec);
+  --text-muted: light-dark(#6b717c, #9aa2b1);
+  --text-faint: light-dark(#9aa0aa, #6b7383);
+  --accent: light-dark(#4f6bed, #7b93ff);
+  --accent-soft: light-dark(#eef1fe, #1e2547);
+  --accent-text: #ffffff;
+  --success: light-dark(#1f9d55, #4cc38a);
+  --warning: light-dark(#b7791f, #e3b341);
+  --warning-soft: light-dark(#fdf6e7, #2b2416);
+  --danger: light-dark(#d64545, #f07178);
+  --danger-soft: light-dark(#fdeeee, #2e1a1d);
+  --plan: light-dark(#8b5cf6, #b197fc);
+  --plan-soft: light-dark(#f4effe, #241c3a);
+  --code-bg: light-dark(#f6f8fa, #12151b);
+  --shadow: light-dark(0 1px 3px rgb(0 0 0 / 8%), 0 1px 3px rgb(0 0 0 / 40%));
+  --shadow-lg: light-dark(0 8px 30px rgb(0 0 0 / 12%), 0 8px 30px rgb(0 0 0 / 50%));
+  --font-sans: system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif;
+  --font-mono: ui-monospace, 'Cascadia Code', 'JetBrains Mono', Consolas, 'Courier New', monospace;
+  --radius: 10px;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font-sans);
+  font-size: 14px;
+  -webkit-font-smoothing: antialiased;
+}
+
+button,
+input,
+select,
+textarea {
+  font: inherit;
+  color: inherit;
+}
+
+button {
+  cursor: pointer;
+}
+
+button:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--surface-3);
+  border-radius: 10px;
+  border: 2px solid transparent;
+  background-clip: padding-box;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    animation: none !important;
+    transition: none !important;
+  }
+}

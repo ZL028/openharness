@@ -1,0 +1,10 @@
+{
+  "name": "@openharness/protocol",
+  "version": "0.1.0",
+  "description": "Wire protocol between the OpenHarness server and its clients: JSON-RPC methods, events, interactions and the timeline reducer",
+  "license": "Apache-2.0",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  }
+}

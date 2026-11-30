@@ -2,9 +2,11 @@
 
 一个在你电脑上干活的通用智能体：读写文件、执行命令、搜索代码、调用 MCP 工具，把任务从头做到尾。由 DeepSeek 驱动，Windows 优先。
 
-> 状态：P1（智能体内核 + 命令行）。Web 界面、浏览器与桌面操作等在路线图中。
+> 状态：P2（智能体内核 + 命令行 + Web 界面）。浏览器与桌面操作等在路线图中。
 
 ## 特性
+
+- **Web 界面**：`openharness web` 启动本机服务并打开浏览器。流式对话、可折叠的思考过程、按类型着色的工具卡片（命令、文件 diff、子智能体活动）、审批 / 计划评审 / 提问卡片、待办面板、实时终端输出（xterm.js）、多会话侧栏；多个标签页同步，任一标签页都能答复审批。
 
 - **ReAct 主循环**：原生工具调用 + 思考模式；一步可并行多个只读工具调用；执行中可插话（steer）。
 - **只追加的事件日志**：每个会话一个 JSONL 文件，是唯一数据来源。模型看到的每次请求都能从日志完整还原，支持恢复、继续、审计。
@@ -30,6 +32,10 @@ copy .env.example .env   # 填入 DEEPSEEK_API_KEY
 ```
 
 ```powershell
+# Web 界面：先构建一次前端，再启动（会自动打开浏览器）
+pnpm build:web
+pnpm web -C D:\projects\demo
+
 # 无界面执行一个任务
 pnpm oh run "统计当前目录下各类文件的数量"
 
@@ -46,6 +52,12 @@ pnpm oh sessions
 ```
 
 API Key 也可以放在 `~/.openharness/.env`。会话保存在 `~/.openharness/sessions/`（可用 `OPENHARNESS_HOME` 修改）。
+
+### Web 界面与安全
+
+服务默认只监听 `127.0.0.1:4517`（`--port`、`--host` 可改）。因为智能体能在这台电脑上执行命令，RPC 连接需要启动时随机生成的令牌（放在 URL 的 `#token=` 片段中，不会发给服务器日志或第三方），并校验浏览器的 Origin，防止其他网页借你的浏览器连上来。
+
+前后端通过一个 WebSocket 上的 JSON-RPC 2.0 通信（协议定义见 `packages/protocol`）；历史会话和实时事件用同一个 reducer 渲染，所以刷新页面、换标签页看到的内容一致。
 
 ### chat 命令
 
@@ -84,7 +96,9 @@ API Key 也可以放在 `~/.openharness/.env`。会话保存在 `~/.openharness/
 ## 架构
 
 ```
-apps/cli            命令行：run / chat / sessions / mcp，终端渲染与交互（审批、计划评审、提问）
+apps/web            Web 客户端：React 19、Zustand + Immer、CSS Modules、micromark + shiki、xterm.js
+apps/cli            命令行：run / chat / web / sessions / mcp；web 子命令内含本机 HTTP + WebSocket 服务与会话中枢
+packages/protocol   前后端协议：JSON-RPC 方法与通知、事件与交互类型、时间线 reducer（不依赖 Node）
 packages/core       主循环、事件日志、历史投影、工具管线、权限与护栏、计划模式、子智能体、上下文压缩
 packages/tools      内置工具：shell、read/write/edit、glob/grep、todo_write、ask_user_question
 packages/mcp        MCP 配置加载、连接管理、把服务器工具包装为智能体工具
@@ -108,6 +122,10 @@ pnpm typecheck
 pnpm lint
 pnpm check       # 以上全部
 pnpm record      # 用真实 DeepSeek 重新录制回放用例（需要 API Key）
+
+# 前端开发：两个终端分别运行，然后打开后端打印的 localhost:5173 链接（支持热更新）
+pnpm web --dev --no-open
+pnpm dev:web
 ```
 
 回放测试（`apps/cli/test/cassettes/`）离线重放录制的真实会话，经过真实的适配器、主循环和文件工具，并逐条比对每次请求的历史。改动了历史投影或工具输出格式时，这里会直接显示差异；确认是预期变化后用 `pnpm record` 重新录制。
@@ -116,7 +134,7 @@ pnpm record      # 用真实 DeepSeek 重新录制回放用例（需要 API Key�
 
 - [x] P0 内核：主循环、事件日志、审批、内置工具、命令行
 - [x] P1 计划（todo / 计划模式）、子智能体、上下文压缩、MCP、录制回放测试
-- [ ] P2 Web 界面（WebSocket + JSON-RPC，React 19）
+- [x] P2 Web 界面（WebSocket + JSON-RPC，React 19）
 - [ ] P3 浏览器（Playwright MCP）与 Windows 桌面操作
 - [ ] P4 `run_code`、长任务外层循环、后台与定时任务、OpenTelemetry
 - [ ] P5 Electron 桌面版、文档站

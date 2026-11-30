@@ -7,6 +7,8 @@ export interface RunOptions {
   /** Stop buffering after this many bytes (the process keeps running to completion). */
   maxBytes?: number
   env?: NodeJS.ProcessEnv
+  /** Receives decoded output as it arrives (stdout and stderr interleaved). */
+  onOutput?: (text: string) => void
 }
 
 export interface RunResult {
@@ -37,7 +39,12 @@ export function runProcess(command: string, args: string[], options: RunOptions)
     let timedOut = false
     let aborted = false
 
+    const decoder = options.onOutput ? new TextDecoder('utf-8') : undefined
     const collect = (chunk: Buffer, isStdout: boolean) => {
+      if (decoder && options.onOutput) {
+        const text = decoder.decode(chunk, { stream: true })
+        if (text) options.onOutput(text)
+      }
       if (bytes >= maxBytes) {
         truncated = true
         return

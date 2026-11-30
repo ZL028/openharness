@@ -1,0 +1,88 @@
+/**
+ * Wire types shared by the server and browser clients. This package must stay
+ * environment-neutral: no Node APIs, no runtime dependencies.
+ */
+
+export type PermissionModeName = 'read-only' | 'workspace-write' | 'full-access'
+export type TurnEndReasonName = 'completed' | 'cancelled' | 'max_steps' | 'max_tokens' | 'error'
+
+export interface WireUsage {
+  inputTokens: number
+  cacheReadTokens: number
+  outputTokens: number
+}
+
+export interface WireTodo {
+  content: string
+  status: 'pending' | 'in_progress' | 'completed'
+}
+
+/** One event of a session's activity, live or replayed from the log. */
+export type WireEvent =
+  | { type: 'user_message'; text: string; source: 'user' | 'steer' }
+  | { type: 'turn_start'; turn: number }
+  | { type: 'thinking_delta'; text: string }
+  | { type: 'text_delta'; text: string }
+  | { type: 'assistant_message'; usage: WireUsage }
+  | { type: 'tool_call'; id: string; name: string; label: string; input: unknown }
+  | { type: 'tool_output'; id: string; text: string }
+  | { type: 'tool_result'; id: string; name: string; text: string; isError: boolean; durationMs: number }
+  | { type: 'step_retry'; attempt: number; error: string }
+  | { type: 'plan_mode'; active: boolean }
+  | { type: 'compaction_start'; tokensBefore: number }
+  | { type: 'compaction'; trigger: 'auto' | 'manual'; tokensBefore: number; summary: string }
+  | { type: 'subagent'; callId: string; sessionId: string; event: WireEvent }
+  | { type: 'turn_end'; turn: number; reason: TurnEndReasonName; usage: WireUsage; error?: string }
+
+export interface SessionStatus {
+  running: boolean
+  planMode: boolean
+  mode: PermissionModeName
+  model: string
+  effort: string
+  contextTokens: number
+}
+
+export interface SessionSummaryView {
+  id: string
+  cwd: string
+  title: string
+  createdAt: string
+  updatedAt: string
+  running: boolean
+}
+
+export type InteractionRequest =
+  | { requestId: string; sessionId: string; kind: 'approval'; callId: string; tool: string; reason: string; target: string; rememberable: boolean }
+  | { requestId: string; sessionId: string; kind: 'plan'; plan: string }
+  | { requestId: string; sessionId: string; kind: 'questions'; questions: Array<{ question: string; options?: string[] }> }
+
+export type InteractionResponse =
+  | { kind: 'approval'; decision: 'allow_once' | 'allow_always' | 'reject'; feedback?: string }
+  | { kind: 'plan'; approved: boolean; feedback?: string }
+  | { kind: 'questions'; answers: string[] }
+
+export interface SessionOpened {
+  sessionId: string
+  cwd: string
+  title: string
+  status: SessionStatus
+  /** The session's history as events; fold them with `applyEvent` exactly like live ones. */
+  snapshot: WireEvent[]
+  pending: InteractionRequest[]
+}
+
+export interface McpServerView {
+  name: string
+  connected: boolean
+  tools: number
+  error?: string
+}
+
+export interface ServerInfo {
+  version: string
+  defaultCwd: string
+  model: string
+  effort: string
+  platform: string
+}

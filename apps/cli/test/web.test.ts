@@ -1,0 +1,150 @@
+import { mkdtempSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { ScriptedProvider } from '@openharness/llm'
+import { applyEvent, emptyTimeline, UNAUTHORIZED_CLOSE_CODE, type InteractionRequest, type MethodName, type Methods, type SessionOpened } from '@openharness/protocol'
+import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { WebSocket } from 'ws'
+import { resolveConfig } from '../src/config.ts'
+import { startWebServer, type WebServer } from '../src/web/server.ts'
+
+const home = mkdtempSync(join(tmpdir(), 'oh-web-home-'))
+const workspace = mkdtempSync(join(tmpdir(), 'oh-web-ws-'))
+process.env.OPENHARNESS_HOME = home
+
+interface Notification {
+  method: string
+  params: Record<string, unknown>
+}
+
+class TestClient {
+  readonly notifications: Notification[] = []
+  readonly #ws: WebSocket
+  readonly #pending = new Map<number, (message: { result?: unknown; error?: { message: string } }) => void>()
+  readonly #waiters: Array<{ match: (n: Notification) => boolean; resolve: (n: Notification) => void }> = []
+  #id = 0
+
+  private constructor(ws: WebSocket) {
+    this.#ws = ws
+    ws.on('message', (data) => {
+      const message = JSON.parse(String(data)) as { id?: number; method?: string; params?: Record<string, unknown>; result?: unknown; error?: { message: string } }
+      if (message.method) {
+        const n = { method: message.method, params: message.params ?? {} }
+        this.notifications.push(n)
+        for (const waiter of this.#waiters.slice()) {
+          if (waiter.match(n)) {
+            this.#waiters.splice(this.#waiters.indexOf(waiter), 1)
+            waiter.resolve(n)
+          }
+        }
+      } else if (message.id !== undefined) this.#pending.get(message.id)?.(message)
+    })
+  }
+
+  static connect(url: string, headers: Record<string, string> = {}): Promise<TestClient> {
+    return new Promise((resolve, reject) => {
+      const ws = new WebSocket(url, { headers })
+      ws.once('open', () => resolve(new TestClient(ws)))
+      ws.once('error', reject)
+    })
+  }
+
+  call<M extends MethodName>(method: M, params: Methods[M]['params']): Promise<Methods[M]['result']> {
+    const id = ++this.#id
+    return new Promise((resolve, reject) => {
+      this.#pending.set(id, (message) => (message.error ? reject(new Error(message.error.message)) : resolve(message.result as Methods[M]['result'])))
+      this.#ws.send(JSON.stringify({ jsonrpc: '2.0', id, method, params }))
+    })
+  }
+
+  waitFor(match: (n: Notification) => boolean): Promise<Notification> {
+    const existing = this.notifications.find(match)
+    if (existing) return Promise.resolve(existing)
+    return new Promise((resolve) => this.#waiters.push({ match, resolve }))
+  }
+
+  close(): void {
+    this.#ws.close()
+  }
+}
+
+const isTurnEnd = (sessionId: string) => (n: Notification) =>
+  n.method === 'session/event' && n.params.sessionId === sessionId && (n.params.event as { type: string }).type === 'turn_end'
+
+let server: WebServer
+const provider = new ScriptedProvider([
+  [{ type: 'text', text: 'Hello from the agent.' }],
+  [{ type: 'tool_use', id: 'w1', name: 'write', input: { path: join(tmpdir(), 'outside-oh-test.txt'), content: 'x' } }],
+  [{ type: 'text', text: 'Understood, I will not write there.' }],
+])
+
+beforeAll(async () => {
+  const config = { ...resolveConfig({ cwd: workspace }, true), approval: 'ask' as const }
+  server = await startWebServer({ config, host: '127.0.0.1', port: 0, staticDir: join(home, 'no-dist'), provider })
+})
+afterAll(async () => {
+  await server.close()
+})
+
+const rpcUrl = () => `ws://127.0.0.1:${server.port}/rpc?token=${server.token}`
+
+describe('web server', () => {
+  it('rejects a wrong token and a foreign origin', async () => {
+    const closed = await new Promise<number>((resolve) => {
+      const ws = new WebSocket(`ws://127.0.0.1:${server.port}/rpc?token=wrong`)
+      ws.on('close', (code) => resolve(code))
+      ws.on('error', () => {})
+    })
+    expect(closed).toBe(UNAUTHORIZED_CLOSE_CODE)
+    await expect(TestClient.connect(rpcUrl(), { origin: 'https://evil.example' })).rejects.toThrow()
+  })
+
+  it('runs a turn and replays it as a snapshot', async () => {
+    const client = await TestClient.connect(rpcUrl())
+    const opened = await client.call('session/create', { cwd: workspace })
+    expect(opened.cwd).toBe(workspace)
+    expect(await client.call('session/send', { sessionId: opened.sessionId, text: 'hi' })).toEqual({ steered: false })
+    await client.waitFor(isTurnEnd(opened.sessionId))
+
+    const live = emptyTimeline()
+    for (const n of client.notifications) if (n.method === 'session/event' && n.params.sessionId === opened.sessionId) applyEvent(live, n.params.event as never)
+
+    const reopened = await client.call('session/open', { sessionId: opened.sessionId })
+    const replayed = emptyTimeline()
+    for (const event of reopened.snapshot) applyEvent(replayed, event)
+    // History rebuilt from the log looks the same as what the live client saw.
+    expect(replayed.items.map(strip)).toEqual(live.items.map(strip))
+    expect(replayed.items.map((i) => i.kind)).toEqual(['user', 'assistant', 'turn_end'])
+
+    expect((await client.call('session/list', {})).map((s) => s.id)).toContain(opened.sessionId)
+    client.close()
+  })
+
+  it('routes approvals to clients and fails closed on rejection', async () => {
+    const client = await TestClient.connect(rpcUrl())
+    const opened: SessionOpened = await client.call('session/create', { cwd: workspace })
+    await client.call('session/send', { sessionId: opened.sessionId, text: 'write outside' })
+    const request = (await client.waitFor((n) => n.method === 'interaction/request')).params as unknown as InteractionRequest
+    expect(request).toMatchObject({ kind: 'approval', tool: 'write', sessionId: opened.sessionId, rememberable: true })
+    // A reopened session reports the pending request, e.g. for a second browser tab.
+    expect((await client.call('session/open', { sessionId: opened.sessionId })).pending).toHaveLength(1)
+
+    expect(await client.call('interaction/respond', { requestId: request.requestId, response: { kind: 'approval', decision: 'reject', feedback: 'not there' } })).toEqual({ accepted: true })
+    expect(await client.call('interaction/respond', { requestId: request.requestId, response: { kind: 'approval', decision: 'allow_once' } })).toEqual({ accepted: false })
+    await client.waitFor(isTurnEnd(opened.sessionId))
+    const result = client.notifications.find((n) => n.method === 'session/event' && (n.params.event as { type: string }).type === 'tool_result')
+    expect(JSON.stringify(result)).toContain('not there')
+    client.close()
+  })
+
+  it('validates params and reports unknown sessions', async () => {
+    const client = await TestClient.connect(rpcUrl())
+    await expect(client.call('session/send', { sessionId: 'x', text: '' })).rejects.toThrow('text')
+    await expect(client.call('session/open', { sessionId: 'missing' })).rejects.toThrow('会话不存在')
+    client.close()
+  })
+})
+
+function strip(item: object): object {
+  return { ...item, id: undefined }
+}

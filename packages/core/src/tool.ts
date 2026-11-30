@@ -37,6 +37,8 @@ export interface ToolContext {
   agent: AgentHandle
   /** Channel to a human; absent in headless runs and subagents. */
   interaction?: Interaction
+  /** Streams partial output (e.g. a running command) to UIs. Not model-visible. */
+  onOutput?: (text: string) => void
 }
 
 export interface ToolResult {

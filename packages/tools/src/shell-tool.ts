@@ -58,6 +58,7 @@ export function createShellTool(shell: ShellInfo = detectShell()): ToolDefinitio
         cwd: context.cwd,
         signal: context.signal,
         timeoutMs: input.timeout_ms ?? DEFAULT_TIMEOUT_MS,
+        ...(context.onOutput ? { onOutput: context.onOutput } : {}),
       })
       const output = result.output.replace(/\s+$/, '')
       const notes: string[] = []

@@ -1,0 +1,270 @@
+import { randomUUID } from 'node:crypto'
+import { existsSync, statSync } from 'node:fs'
+import { resolve } from 'node:path'
+import type { ApprovalAnswer, ApprovalRequest, Interaction, PermissionMode } from '@openharness/core'
+import type { ModelProvider } from '@openharness/llm'
+import type {
+  InteractionRequest,
+  InteractionResponse,
+  McpServerView,
+  NotificationName,
+  Notifications,
+  PermissionModeName,
+  SessionOpened,
+  SessionStatus,
+  SessionSummaryView,
+  WireEvent,
+} from '@openharness/protocol'
+import type { RunConfig } from '../config.ts'
+import { createRuntime, sessionStore, type Runtime } from '../runtime.ts'
+import { snapshotEvents, toWire } from './wire.ts'
+
+export type Broadcast = <N extends NotificationName>(method: N, params: Notifications[N]) => void
+
+interface LiveSession {
+  runtime: Runtime
+  controller?: AbortController
+  turn?: Promise<unknown>
+}
+
+interface Pending {
+  request: InteractionRequest
+  resolve: (response: InteractionResponse) => void
+}
+
+export class HubError extends Error {
+  constructor(
+    message: string,
+    readonly code: 'not_found' | 'conflict' | 'invalid',
+  ) {
+    super(message)
+  }
+}
+
+/**
+ * Owns the live sessions of a web server process: one agent runtime per open
+ * session, fan-out of their events, and the human-in-the-loop requests that
+ * any connected client may answer.
+ */
+export class SessionHub {
+  readonly #config: RunConfig
+  readonly #provider: ModelProvider | undefined
+  readonly #broadcast: Broadcast
+  readonly #live = new Map<string, LiveSession>()
+  readonly #opening = new Map<string, Promise<LiveSession>>()
+  readonly #pending = new Map<string, Pending>()
+
+  constructor(options: { config: RunConfig; broadcast: Broadcast; provider?: ModelProvider }) {
+    this.#config = options.config
+    this.#broadcast = options.broadcast
+    this.#provider = options.provider
+  }
+
+  list(): SessionSummaryView[] {
+    return sessionStore()
+      .list()
+      .map((s) => ({ ...s, running: this.#live.get(s.id)?.runtime.agent.running ?? false }))
+  }
+
+  async create(params: { cwd?: string; mode?: PermissionModeName; plan?: boolean }): Promise<SessionOpened> {
+    const cwd = resolve(params.cwd?.trim() || this.#config.cwd)
+    if (!existsSync(cwd) || !statSync(cwd).isDirectory()) throw new HubError(`目录不存在：${cwd}`, 'invalid')
+    const live = await this.#start({ ...this.#config, cwd, mode: params.mode ?? this.#config.mode, plan: false })
+    if (params.plan) live.runtime.agent.setPlanMode(true)
+    this.#broadcast('session/listChanged', {})
+    return this.#opened(live)
+  }
+
+  async open(sessionId: string): Promise<SessionOpened> {
+    return this.#opened(await this.#ensure(sessionId))
+  }
+
+  async send(sessionId: string, text: string): Promise<{ steered: boolean }> {
+    const live = await this.#ensure(sessionId)
+    const { agent } = live.runtime
+    if (agent.running) {
+      agent.steer(text)
+      this.#event(sessionId, { type: 'user_message', text, source: 'steer' })
+      return { steered: true }
+    }
+    const controller = new AbortController()
+    live.controller = controller
+    this.#event(sessionId, { type: 'user_message', text, source: 'user' })
+    live.turn = agent
+      .runTurn(text, { signal: controller.signal })
+      .catch(() => undefined)
+      .finally(() => {
+        live.controller = undefined
+        this.#status(sessionId)
+        this.#broadcast('session/listChanged', {})
+      })
+    this.#status(sessionId)
+    return { steered: false }
+  }
+
+  cancel(sessionId: string): { cancelled: boolean } {
+    const live = this.#live.get(sessionId)
+    if (!live?.controller || live.controller.signal.aborted) return { cancelled: false }
+    live.controller.abort()
+    return { cancelled: true }
+  }
+
+  async setMode(sessionId: string, mode: PermissionModeName): Promise<SessionStatus> {
+    const live = await this.#ensure(sessionId)
+    live.runtime.permissions.mode = mode as PermissionMode
+    return this.#status(sessionId)
+  }
+
+  async setPlanMode(sessionId: string, active: boolean): Promise<SessionStatus> {
+    const live = await this.#ensure(sessionId)
+    live.runtime.agent.setPlanMode(active)
+    return this.#status(sessionId)
+  }
+
+  async compact(sessionId: string, focus?: string): Promise<SessionStatus> {
+    const live = await this.#ensure(sessionId)
+    if (live.runtime.agent.running) throw new HubError('会话正在执行，请稍后再压缩', 'conflict')
+    await live.runtime.agent.compact(focus ? { focus } : {})
+    return this.#status(sessionId)
+  }
+
+  async mcp(sessionId: string): Promise<McpServerView[]> {
+    const live = await this.#ensure(sessionId)
+    return live.runtime.mcp.status.map((s) => ({ name: s.name, connected: s.connected, tools: s.tools.length, ...(s.error ? { error: s.error } : {}) }))
+  }
+
+  respond(requestId: string, response: InteractionResponse): { accepted: boolean } {
+    const pending = this.#pending.get(requestId)
+    if (!pending || pending.request.kind !== response.kind) return { accepted: false }
+    this.#pending.delete(requestId)
+    this.#broadcast('interaction/resolved', { requestId, sessionId: pending.request.sessionId })
+    pending.resolve(response)
+    return { accepted: true }
+  }
+
+  async close(): Promise<void> {
+    for (const live of this.#live.values()) live.controller?.abort()
+    await Promise.all([...this.#live.values()].map(async (live) => {
+      await live.turn
+      await live.runtime.close()
+    }))
+    this.#live.clear()
+  }
+
+  async #ensure(sessionId: string): Promise<LiveSession> {
+    const live = this.#live.get(sessionId)
+    if (live) return live
+    const opening = this.#opening.get(sessionId)
+    if (opening) return opening
+    if (!sessionStore().list().some((s) => s.id === sessionId)) throw new HubError(`会话不存在：${sessionId}`, 'not_found')
+    const promise = this.#start(this.#config, sessionId).finally(() => this.#opening.delete(sessionId))
+    this.#opening.set(sessionId, promise)
+    return promise
+  }
+
+  async #start(config: RunConfig, resume?: string): Promise<LiveSession> {
+    let sessionId = resume ?? ''
+    const runtime = await createRuntime({
+      config,
+      ...(resume ? { resume } : {}),
+      ...(this.#provider ? { provider: this.#provider } : {}),
+      approvalHandler: (request, signal) => this.#approval(sessionId, request, signal),
+      interaction: this.#interaction(() => sessionId),
+      onEvent: (event) => {
+        const wire = toWire(event)
+        if (wire) this.#event(sessionId, wire)
+        if (event.type === 'turn_start' || event.type === 'plan_mode' || event.type === 'compaction') this.#status(sessionId)
+      },
+    })
+    sessionId = runtime.session.id
+    const live: LiveSession = { runtime }
+    this.#live.set(sessionId, live)
+    return live
+  }
+
+  #opened(live: LiveSession): SessionOpened {
+    const { session, agent } = live.runtime
+    const id = session.id
+    const firstUser = session.events.find((e) => e.type === 'user_message' && e.source === 'user')
+    const title = firstUser?.type === 'user_message' ? (firstUser.content.find((b) => b.type === 'text')?.text ?? '') : ''
+    const labels = new Map(agent.tools.map((tool) => [tool.name, tool]))
+    return {
+      sessionId: id,
+      cwd: session.meta.cwd,
+      title: title.replace(/\s+/g, ' ').slice(0, 80),
+      status: this.#statusOf(live),
+      snapshot: snapshotEvents(session.events, (name, input) => {
+        const tool = labels.get(name)
+        const parsed = tool?.schema.safeParse(input)
+        return tool?.label && parsed?.success ? tool.label(parsed.data) : ''
+      }),
+      pending: [...this.#pending.values()].map((p) => p.request).filter((r) => r.sessionId === id),
+    }
+  }
+
+  #statusOf(live: LiveSession): SessionStatus {
+    const { agent, permissions } = live.runtime
+    return {
+      running: agent.running,
+      planMode: agent.planMode,
+      mode: permissions.mode,
+      model: this.#config.model,
+      effort: this.#config.thinking ? this.#config.effort : 'off',
+      contextTokens: agent.contextTokens(),
+    }
+  }
+
+  #status(sessionId: string): SessionStatus {
+    const live = this.#live.get(sessionId)
+    if (!live) throw new HubError(`会话不存在：${sessionId}`, 'not_found')
+    const status = this.#statusOf(live)
+    this.#broadcast('session/status', { sessionId, status })
+    return status
+  }
+
+  #event(sessionId: string, event: WireEvent): void {
+    this.#broadcast('session/event', { sessionId, event })
+  }
+
+  #ask<K extends InteractionRequest['kind']>(request: InteractionRequest & { kind: K }, signal: AbortSignal): Promise<Extract<InteractionResponse, { kind: K }>> {
+    return new Promise((resolvePromise, reject) => {
+      const onAbort = () => {
+        if (!this.#pending.delete(request.requestId)) return
+        this.#broadcast('interaction/resolved', { requestId: request.requestId, sessionId: request.sessionId })
+        reject(signal.reason ?? new Error('cancelled'))
+      }
+      if (signal.aborted) return onAbort()
+      signal.addEventListener('abort', onAbort, { once: true })
+      this.#pending.set(request.requestId, {
+        request,
+        resolve: (response) => {
+          signal.removeEventListener('abort', onAbort)
+          resolvePromise(response as Extract<InteractionResponse, { kind: K }>)
+        },
+      })
+      this.#broadcast('interaction/request', request)
+    })
+  }
+
+  async #approval(sessionId: string, request: ApprovalRequest, signal: AbortSignal): Promise<ApprovalAnswer> {
+    const target = request.request.kind === 'execute' ? request.request.command : request.request.kind === 'write' ? request.request.paths.join('\n') : request.request.summary
+    const response = await this.#ask(
+      { requestId: randomUUID(), sessionId, kind: 'approval', callId: request.callId, tool: request.tool, reason: request.reason, target, rememberable: request.rememberable },
+      signal,
+    )
+    return { decision: response.decision, ...(response.feedback ? { feedback: response.feedback } : {}) }
+  }
+
+  #interaction(sessionId: () => string): Interaction {
+    return {
+      reviewPlan: async (plan, signal) => {
+        const response = await this.#ask({ requestId: randomUUID(), sessionId: sessionId(), kind: 'plan', plan }, signal)
+        return { approved: response.approved, ...(response.feedback ? { feedback: response.feedback } : {}) }
+      },
+      askQuestions: async (questions, signal) => {
+        const response = await this.#ask({ requestId: randomUUID(), sessionId: sessionId(), kind: 'questions', questions }, signal)
+        return response.answers
+      },
+    }
+  }
+}

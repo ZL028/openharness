@@ -8,7 +8,9 @@ OpenHarness is a TypeScript pnpm monorepo (Node 24+). Packages export their `src
 - `packages/core` — `Agent` loop, `Session` event log + `JsonlSessionStore`, `deriveMessages` projection, tool pipeline, `PermissionGate`, guards, plan mode + `subagent` / `exit_plan_mode` tools, compaction, system prompt
 - `packages/tools` — built-in tools (shell, read, write, edit, glob, grep, todo_write, ask_user_question)
 - `packages/mcp` — MCP config (`~/.openharness/mcp.json`, `<cwd>/.openharness/mcp.json`), `McpManager`, MCP tools as agent tools
-- `apps/cli` — `openharness` CLI (`pnpm oh <command>`); `apps/cli/test` holds the recorded-session replay tests
+- `packages/protocol` — environment-neutral wire protocol (JSON-RPC methods/notifications, `WireEvent`, interactions) and the `applyEvent` timeline reducer shared by server and browser
+- `apps/cli` — `openharness` CLI (`pnpm oh <command>`); `src/web/` is the web server (`server.ts` HTTP + WS + auth, `hub.ts` live sessions and interactions, `wire.ts` event mapping); `apps/cli/test` holds replay and web-server tests
+- `apps/web` — React 19 client (Vite, Zustand + Immer, CSS Modules + clsx, no component library / Tailwind); has its own `tsconfig.json`, excluded from the root one
 
 ## Commands
 
@@ -20,6 +22,8 @@ pnpm lint          # oxlint
 pnpm check         # all of the above
 pnpm oh run "task" # real run; needs DEEPSEEK_API_KEY in .env or ~/.openharness/.env
 pnpm record        # re-record replay cassettes against the real API (needs the key)
+pnpm build:web     # build apps/web/dist (served by `pnpm web`)
+pnpm web           # start the web UI (needs the key); `--dev` + `pnpm dev:web` for HMR
 ```
 
 On Windows use PowerShell; `bash` may point to an unusable WSL.
@@ -30,6 +34,8 @@ On Windows use PowerShell; `bash` may point to an unusable WSL.
 - Keep the request prefix stable: never change the system prompt or tool list within a session; append dynamic context at the end.
 - Every assistant `tool_use` must get exactly one `tool_result`, including on cancel or error.
 - Permission checks fail closed.
+- The web RPC socket must stay token- and Origin-checked; never expose agent control without both.
+- History and live updates must render through the same `applyEvent` reducer: add new UI-visible events to `WireEvent`, `toWire` and `snapshotEvents` together.
 - Mode changes (plan mode, etc.) are announced with a `source: 'system'` user message, never by editing the system prompt.
 - If a replay test fails after an intended change to projection or tool output, re-record with `pnpm record` and commit the cassettes; cassettes must not contain local paths or keys.
 - New tools: define with `defineTool` + zod schema, declare `permission()` for side effects, add tests in `packages/tools/test`.

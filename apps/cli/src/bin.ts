@@ -1,4 +1,6 @@
 #!/usr/bin/env node
+import { spawn } from 'node:child_process'
+import { join } from 'node:path'
 import { styleText } from 'node:util'
 import type { PermissionMode } from '@openharness/core'
 import { loadMcpConfig, McpManager } from '@openharness/mcp'
@@ -7,6 +9,7 @@ import { harnessHome, loadEnvFiles, resolveConfig, type CliOptions, type RunConf
 import { askLine, createTerminalApprover, createTerminalInteraction } from './interaction.ts'
 import { TerminalRenderer } from './render.ts'
 import { createRuntime, sessionStore, type Runtime } from './runtime.ts'
+import { startWebServer } from './web/server.ts'
 
 interface SessionOptions extends CliOptions {
   resume?: string
@@ -105,6 +108,40 @@ program
   })
 
 program
+  .command('web')
+  .description('启动 Web 界面（本机服务 + 浏览器）')
+  .option('-C, --cwd <dir>', '新会话的默认工作目录（默认当前目录）')
+  .option('-m, --model <model>', '模型（默认 deepseek-flash）')
+  .option('-e, --effort <effort>', '思考强度：low | high | max（默认 high）')
+  .option('--no-thinking', '关闭思考模式')
+  .option('--mode <mode>', '新会话的默认权限模式（默认 workspace-write）')
+  .option('-p, --port <port>', '端口（默认 4517，0 表示随机）', '4517')
+  .option('--host <host>', '监听地址（默认 127.0.0.1，仅本机可访问）', '127.0.0.1')
+  .option('--no-open', '不自动打开浏览器')
+  .option('--dev', '允许 Vite 开发服务器（http://localhost:5173）连接')
+  .action(async (options: CliOptions & { port: string; host: string; open: boolean; dev?: boolean }) => {
+    const config = { ...resolveConfig(options, true), approval: 'ask' as const }
+    if (!config.apiKey) throw new Error('缺少 DEEPSEEK_API_KEY：请在环境变量、~/.openharness/.env 或当前目录的 .env 中设置')
+    const devOrigins = ['http://localhost:5173', 'http://127.0.0.1:5173']
+    const server = await startWebServer({
+      config,
+      host: options.host,
+      port: Number(options.port),
+      staticDir: join(import.meta.dirname, '..', '..', 'web', 'dist'),
+      ...(options.dev ? { allowedOrigins: devOrigins } : {}),
+    })
+    const url = options.dev ? `http://localhost:5173/#token=${server.token}` : server.url
+    console.log(`${styleText('green', 'OpenHarness Web 已启动')}  ${styleText('bold', url)}`)
+    console.log(styleText('gray', `模型 ${config.model} · 默认目录 ${config.cwd} · Ctrl+C 停止`))
+    if (options.host !== '127.0.0.1' && options.host !== 'localhost') console.log(styleText('yellow', '注意：服务监听在非本机地址，任何拿到链接的人都能在这台电脑上执行命令。'))
+    if (options.open) openBrowser(url)
+    process.on('SIGINT', () => {
+      console.log(styleText('gray', '正在停止…'))
+      void server.close().finally(() => process.exit(0))
+    })
+  })
+
+program
   .command('mcp')
   .description('检查 MCP 服务器配置与连接（~/.openharness/mcp.json 与 <目录>/.openharness/mcp.json）')
   .option('-C, --cwd <dir>', '工作目录（默认当前目录）')
@@ -195,6 +232,12 @@ async function start(config: RunConfig, options: SessionOptions, interactive: bo
       interrupts = 0
     },
   }
+}
+
+function openBrowser(url: string): void {
+  const [command, args] =
+    process.platform === 'win32' ? ['rundll32', ['url.dll,FileProtocolHandler', url]] : process.platform === 'darwin' ? ['open', [url]] : ['xdg-open', [url]]
+  spawn(command, args as string[], { detached: true, stdio: 'ignore', windowsHide: true }).on('error', () => {}).unref()
 }
 
 async function readStdin(): Promise<string> {

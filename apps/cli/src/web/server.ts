@@ -1,0 +1,221 @@
+import { randomBytes, timingSafeEqual } from 'node:crypto'
+import { existsSync, readFileSync, statSync } from 'node:fs'
+import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
+import { extname, join, normalize, resolve, sep } from 'node:path'
+import type { ModelProvider } from '@openharness/llm'
+import { RpcErrorCode, UNAUTHORIZED_CLOSE_CODE, type MethodName, type Methods, type NotificationName, type Notifications } from '@openharness/protocol'
+import { WebSocket, WebSocketServer } from 'ws'
+import { z } from 'zod'
+import type { RunConfig } from '../config.ts'
+import { HubError, SessionHub } from './hub.ts'
+
+export interface WebServerOptions {
+  config: RunConfig
+  host: string
+  port: number
+  /** Built web client (apps/web/dist). */
+  staticDir: string
+  /** Extra origins allowed to open the RPC socket, e.g. the Vite dev server. */
+  allowedOrigins?: string[]
+  token?: string
+  provider?: ModelProvider
+}
+
+export interface WebServer {
+  url: string
+  port: number
+  token: string
+  hub: SessionHub
+  close(): Promise<void>
+}
+
+const MIME: Record<string, string> = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.json': 'application/json',
+  '.svg': 'image/svg+xml',
+  '.png': 'image/png',
+  '.ico': 'image/x-icon',
+  '.woff2': 'font/woff2',
+  '.wasm': 'application/wasm',
+}
+
+const mode = z.enum(['read-only', 'workspace-write', 'full-access'])
+const sessionId = z.string().min(1)
+const paramSchemas: { [M in MethodName]: z.ZodType<Methods[M]['params']> } = {
+  'server/info': z.object({}).strict() as z.ZodType<Record<string, never>>,
+  'session/list': z.object({}).strict() as z.ZodType<Record<string, never>>,
+  'session/create': z.object({ cwd: z.string().optional(), mode: mode.optional(), plan: z.boolean().optional() }),
+  'session/open': z.object({ sessionId }),
+  'session/send': z.object({ sessionId, text: z.string().min(1) }),
+  'session/cancel': z.object({ sessionId }),
+  'session/setMode': z.object({ sessionId, mode }),
+  'session/setPlanMode': z.object({ sessionId, active: z.boolean() }),
+  'session/compact': z.object({ sessionId, focus: z.string().optional() }),
+  'session/mcp': z.object({ sessionId }),
+  'interaction/respond': z.object({
+    requestId: z.string(),
+    response: z.discriminatedUnion('kind', [
+      z.object({ kind: z.literal('approval'), decision: z.enum(['allow_once', 'allow_always', 'reject']), feedback: z.string().optional() }),
+      z.object({ kind: z.literal('plan'), approved: z.boolean(), feedback: z.string().optional() }),
+      z.object({ kind: z.literal('questions'), answers: z.array(z.string()) }),
+    ]),
+  }),
+}
+
+/**
+ * Local web server: serves the built client and one authenticated JSON-RPC
+ * WebSocket at /rpc. It binds to localhost by default; because the agent can
+ * run commands, the socket requires a random token and a same-origin (or
+ * explicitly allowed) Origin header, which blocks drive-by pages.
+ */
+export async function startWebServer(options: WebServerOptions): Promise<WebServer> {
+  const token = options.token ?? randomBytes(24).toString('hex')
+  const sockets = new Set<WebSocket>()
+  const broadcast = <N extends NotificationName>(method: N, params: Notifications[N]) => {
+    const message = JSON.stringify({ jsonrpc: '2.0', method, params })
+    for (const socket of sockets) if (socket.readyState === WebSocket.OPEN) socket.send(message)
+  }
+  const hub = new SessionHub({ config: options.config, broadcast, ...(options.provider ? { provider: options.provider } : {}) })
+
+  const http = createServer((req, res) => serveStatic(options.staticDir, req, res))
+  const wss = new WebSocketServer({ noServer: true, maxPayload: 4 * 1024 * 1024 })
+
+  http.on('upgrade', (req, socket, head) => {
+    const url = new URL(req.url ?? '/', 'http://localhost')
+    if (url.pathname !== '/rpc') return socket.destroy()
+    if (!originAllowed(req, options.allowedOrigins ?? [])) {
+      socket.write('HTTP/1.1 403 Forbidden\r\n\r\n')
+      return socket.destroy()
+    }
+    wss.handleUpgrade(req, socket, head, (ws) => {
+      if (!tokenMatches(url.searchParams.get('token') ?? '', token)) return ws.close(UNAUTHORIZED_CLOSE_CODE, 'unauthorized')
+      sockets.add(ws)
+      ws.on('close', () => sockets.delete(ws))
+      ws.on('message', (data) => void handleMessage(ws, String(data)))
+    })
+  })
+
+  async function handleMessage(ws: WebSocket, raw: string): Promise<void> {
+    let id: number | null = null
+    try {
+      const message = JSON.parse(raw) as { id?: unknown; method?: unknown; params?: unknown }
+      id = typeof message.id === 'number' ? message.id : null
+      if (id === null || typeof message.method !== 'string') return reply(ws, id, undefined, { code: RpcErrorCode.InvalidRequest, message: 'Invalid request' })
+      const method = message.method as MethodName
+      const schema = paramSchemas[method]
+      if (!schema) return reply(ws, id, undefined, { code: RpcErrorCode.MethodNotFound, message: `Unknown method ${method}` })
+      const params = schema.safeParse(message.params ?? {})
+      if (!params.success) return reply(ws, id, undefined, { code: RpcErrorCode.InvalidParams, message: params.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('; ') })
+      reply(ws, id, await dispatch(method, params.data))
+    } catch (error) {
+      if (error instanceof SyntaxError) return reply(ws, null, undefined, { code: RpcErrorCode.ParseError, message: 'Parse error' })
+      const code = error instanceof HubError ? (error.code === 'not_found' ? RpcErrorCode.NotFound : error.code === 'conflict' ? RpcErrorCode.Conflict : RpcErrorCode.InvalidParams) : RpcErrorCode.Internal
+      reply(ws, id, undefined, { code, message: error instanceof Error ? error.message : String(error) })
+    }
+  }
+
+  async function dispatch(method: MethodName, params: unknown): Promise<unknown> {
+    const p = params as Record<string, never> & Methods['session/send']['params'] & Methods['session/create']['params']
+    switch (method) {
+      case 'server/info':
+        return { version: '0.1.0', defaultCwd: options.config.cwd, model: options.config.model, effort: options.config.thinking ? options.config.effort : 'off', platform: process.platform }
+      case 'session/list':
+        return hub.list()
+      case 'session/create':
+        return hub.create(params as Methods['session/create']['params'])
+      case 'session/open':
+        return hub.open(p.sessionId)
+      case 'session/send':
+        return hub.send(p.sessionId, p.text)
+      case 'session/cancel':
+        return hub.cancel(p.sessionId)
+      case 'session/setMode':
+        return hub.setMode(p.sessionId, (params as Methods['session/setMode']['params']).mode)
+      case 'session/setPlanMode':
+        return hub.setPlanMode(p.sessionId, (params as Methods['session/setPlanMode']['params']).active)
+      case 'session/compact': {
+        const { focus } = params as Methods['session/compact']['params']
+        return hub.compact(p.sessionId, focus)
+      }
+      case 'session/mcp':
+        return hub.mcp(p.sessionId)
+      case 'interaction/respond': {
+        const { requestId, response } = params as Methods['interaction/respond']['params']
+        return hub.respond(requestId, response)
+      }
+    }
+  }
+
+  await new Promise<void>((resolvePromise, reject) => {
+    http.once('error', reject)
+    http.listen(options.port, options.host, () => resolvePromise())
+  })
+  const address = http.address()
+  const port = typeof address === 'object' && address ? address.port : options.port
+  const host = options.host === '0.0.0.0' || options.host === '::' ? '127.0.0.1' : options.host
+  return {
+    url: `http://${host.includes(':') ? `[${host}]` : host}:${port}/#token=${token}`,
+    port,
+    token,
+    hub,
+    async close() {
+      for (const socket of sockets) socket.close(1001, 'server shutting down')
+      await hub.close()
+      wss.close()
+      await new Promise<void>((resolvePromise) => http.close(() => resolvePromise()))
+    },
+  }
+}
+
+function reply(ws: WebSocket, id: number | null, result: unknown, error?: { code: number; message: string }): void {
+  if (ws.readyState !== WebSocket.OPEN) return
+  ws.send(JSON.stringify(error ? { jsonrpc: '2.0', id, error } : { jsonrpc: '2.0', id, result: result ?? null }))
+}
+
+function tokenMatches(given: string, expected: string): boolean {
+  const a = Buffer.from(given)
+  const b = Buffer.from(expected)
+  return a.length === b.length && timingSafeEqual(a, b)
+}
+
+/** Browsers always send Origin on WebSocket upgrades; non-browser clients may omit it. */
+function originAllowed(req: IncomingMessage, extra: string[]): boolean {
+  const origin = req.headers.origin
+  if (!origin) return true
+  if (extra.includes(origin)) return true
+  try {
+    return new URL(origin).host === req.headers.host
+  } catch {
+    return false
+  }
+}
+
+function serveStatic(root: string, req: IncomingMessage, res: ServerResponse): void {
+  if (req.method !== 'GET' && req.method !== 'HEAD') {
+    res.writeHead(405).end()
+    return
+  }
+  const base = resolve(root)
+  if (!existsSync(join(base, 'index.html'))) {
+    res.writeHead(503, { 'content-type': 'text/plain; charset=utf-8' }).end('Web client is not built. Run `pnpm build:web` and restart.')
+    return
+  }
+  const pathname = decodeURIComponent(new URL(req.url ?? '/', 'http://localhost').pathname)
+  let file = normalize(join(base, pathname))
+  if (file !== base && !file.startsWith(base + sep)) {
+    res.writeHead(403).end()
+    return
+  }
+  if (!existsSync(file) || statSync(file).isDirectory()) file = join(base, 'index.html')
+  const type = MIME[extname(file)] ?? 'application/octet-stream'
+  const immutable = file.includes(`${sep}assets${sep}`)
+  res.writeHead(200, {
+    'content-type': type,
+    'cache-control': immutable ? 'public, max-age=31536000, immutable' : 'no-cache',
+    'x-content-type-options': 'nosniff',
+    'referrer-policy': 'no-referrer',
+  })
+  res.end(req.method === 'HEAD' ? undefined : readFileSync(file))
+}
