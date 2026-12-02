@@ -66,6 +66,9 @@ export interface Methods {
   'connectors/remove': { params: { name: string }; result: { deleted: boolean } }
   'schedules/list': { params: Record<string, never>; result: ScheduleView[] }
   'schedules/cancel': { params: { id: string }; result: { deleted: boolean } }
+  'session/checkpoints': { params: { sessionId: string }; result: CheckpointView[] }
+  'session/restore': { params: { sessionId: string; turn?: number; path?: string }; result: { restored: string[]; skipped: string[] } }
+  'session/changes': { params: { sessionId: string; path?: string }; result: GitChangesView }
   'search/getConfig': { params: Record<string, never>; result: { hasKey: boolean; keyHint: string | null } }
   'search/setKey': { params: { apiKey: string | null }; result: { hasKey: boolean; keyHint: string | null } }
   'settings/get': { params: Record<string, never>; result: AppSettingsView }
@@ -180,4 +183,18 @@ export interface ScheduleView {
   createdAt: string
   lastRun?: string
   runs: number
+}
+
+export interface CheckpointView {
+  turn: number
+  createdAt: string
+  files: Array<{ path: string; existed: boolean; skipped?: boolean }>
+}
+
+export interface GitChangesView {
+  repo: boolean
+  /** Repository top level; file paths are relative to it. */
+  root?: string
+  files: Array<{ path: string; status: string }>
+  diff?: string
 }

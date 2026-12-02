@@ -66,6 +66,8 @@ export interface AgentOptions {
    * history as a system note after the message, never folded into the system prompt.
    */
   recall?: (input: { text: string; first: boolean }) => string | undefined
+  /** Called after approval, right before a tool writes files (checkpoints). */
+  beforeWrite?: (paths: string[], turn: number) => void
 }
 
 /** Live, process-local events for UIs. Durable facts go to the session log. */
@@ -118,6 +120,7 @@ export class Agent {
   #running = false
   #planMode: boolean
   #turnUsage = emptyUsage()
+  #currentTurn = 0
   #goal: GoalState | undefined
   #goalRound = 0
   #nestedCount = 0
@@ -255,6 +258,7 @@ export class Agent {
 
     this.#turnUsage = emptyUsage()
     this.#repeatGuard.reset()
+    this.#currentTurn = turn
     this.session.append({ type: 'turn_start', turn })
     this.session.append({ type: 'user_message', content, source: 'user' })
     const recalled = this.#recall(content, turn === 1)
@@ -481,6 +485,13 @@ export class Agent {
       const verdict = await this.#options.permissions.check(call.name, call.id, request, signal)
       this.session.append({ type: 'approval', callId: call.id, tool: call.name, decision: verdict.allowed ? 'allowed' : 'rejected', by: verdict.by, ...(verdict.allowed ? {} : { reason: verdict.message }) })
       if (!verdict.allowed) return finish({ content: verdict.message, isError: true })
+      if (request.kind === 'write') {
+        try {
+          this.#options.beforeWrite?.(request.paths, this.#currentTurn)
+        } catch {
+          // A failed snapshot must not block the edit; the file just cannot be restored.
+        }
+      }
     }
 
     let result: ToolResult

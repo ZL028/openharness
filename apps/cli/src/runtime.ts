@@ -1,6 +1,7 @@
 import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import {
+  CheckpointStore,
   Agent,
   buildSystemPrompt,
   createRunCodeTool,
@@ -52,6 +53,8 @@ export interface RuntimeOptions {
 export interface Runtime {
   agent: Agent
   session: Session
+  /** File snapshots taken before each turn's first write of a file. */
+  checkpoints: CheckpointStore
   permissions: PermissionGate
   resumed: boolean
   mcp: { status: McpServerStatus[]; errors: string[] }
@@ -184,6 +187,7 @@ export async function createRuntime(options: RuntimeOptions): Promise<Runtime> {
     ...(options.approvalHandler ? { handler: options.approvalHandler } : {}),
   })
   if (!loggedMode) session.append({ type: 'permission_mode', mode: permissions.mode })
+  const checkpoints = new CheckpointStore(join(harnessHome(), 'checkpoints', session.id))
   const agent = new Agent({
     provider,
     model: selection.model,
@@ -196,6 +200,7 @@ export async function createRuntime(options: RuntimeOptions): Promise<Runtime> {
     tools,
     permissions,
     spillDir: join(harnessHome(), 'spill', session.id),
+    beforeWrite: (paths, turn) => checkpoints.snapshot(turn, paths),
     compaction: { autoThresholdTokens: compactAt(selection) },
     recall: ({ text, first }: { text: string; first: boolean }) => {
       const recalled = memory && readSettings().memoryEnabled ? recallNote(memory, { text, project, first, shown: shownMemories }) : undefined
@@ -209,6 +214,7 @@ export async function createRuntime(options: RuntimeOptions): Promise<Runtime> {
   return {
     agent,
     session,
+    checkpoints,
     permissions,
     resumed,
     mcp: { status: mcp.status(), errors: mcpConfig.errors },

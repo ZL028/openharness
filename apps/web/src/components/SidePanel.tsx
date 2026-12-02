@@ -3,13 +3,14 @@ import type { WireTodo } from '@openharness/protocol'
 import { FitAddon } from '@xterm/addon-fit'
 import { Terminal } from '@xterm/xterm'
 import clsx from 'clsx'
-import { BarChart3, CheckCircle2, Circle, CircleDot, ListChecks, PanelRightClose, SquareTerminal } from 'lucide-react'
+import { BarChart3, CheckCircle2, Circle, CircleDot, GitCompare, ListChecks, PanelRightClose, SquareTerminal } from 'lucide-react'
 import { useEffect, useRef } from 'react'
 import { useSettings } from '../settings.ts'
+import { Changes } from './Changes.tsx'
 import { useCurrentSession, useStore } from '../store.ts'
 import styles from '../App.module.css'
 
-export type PanelTab = 'todo' | 'terminal' | 'stats'
+export type PanelTab = 'todo' | 'changes' | 'terminal' | 'stats'
 
 export function SidePanel({ tab, onTab }: { tab: PanelTab; onTab: (tab: PanelTab) => void }) {
   const session = useCurrentSession()
@@ -22,6 +23,11 @@ export function SidePanel({ tab, onTab }: { tab: PanelTab; onTab: (tab: PanelTab
         <button type="button" className={clsx(styles.tab, tab === 'todo' && styles.tabActive)} onClick={() => onTab('todo')}>
           <ListChecks size={14} /> 待办 {session.timeline.todos.length > 0 && `${done}/${session.timeline.todos.length}`}
         </button>
+        {session.profile !== 'assistant' && (
+          <button type="button" className={clsx(styles.tab, tab === 'changes' && styles.tabActive)} onClick={() => onTab('changes')}>
+            <GitCompare size={14} /> 改动
+          </button>
+        )}
         <button type="button" className={clsx(styles.tab, tab === 'terminal' && styles.tabActive)} onClick={() => onTab('terminal')}>
           <SquareTerminal size={14} /> 终端
         </button>
@@ -33,6 +39,7 @@ export function SidePanel({ tab, onTab }: { tab: PanelTab; onTab: (tab: PanelTab
         </button>
       </div>
       {tab === 'todo' && <Todos todos={session.timeline.todos} />}
+      {tab === 'changes' && <Changes sessionId={session.id} cwd={session.cwd} running={session.timeline.running} turns={session.timeline.items.length} />}
       {tab === 'terminal' && <TerminalView key={session.id} output={session.timeline.terminal} />}
       {tab === 'stats' && <Stats sessionId={session.id} running={session.timeline.running} turns={session.timeline.items.length} />}
       <div className={styles.panelFooter} title={session.cwd}>

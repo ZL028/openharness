@@ -499,6 +499,18 @@ function MemoryPage() {
       {KINDS.map(([value, label]) => {
         const items = memories.filter((m) => m.kind === value)
         if (!items.length) return null
+        if (value === 'project') {
+          const projects = [...new Set(items.map((m) => m.project ?? ''))]
+          return projects.map((project) => (
+            <Group key={`project:${project}`} title={`项目：${project.split(/[\\/]/).filter(Boolean).pop() ?? '未指定'}`} hint={project || undefined}>
+              {items
+                .filter((m) => (m.project ?? '') === project)
+                .map((m) => (
+                  <MemoryRow key={m.id} memory={m} />
+                ))}
+            </Group>
+          ))
+        }
         return (
           <Group key={value} title={label}>
             {items.map((m) => (

@@ -81,6 +81,9 @@ const paramSchemas: { [M in MethodName]: z.ZodType<Methods[M]['params']> } = {
   'connectors/list': z.object({}).strict() as z.ZodType<Record<string, never>>,
   'connectors/install': z.object({ name: z.string().regex(/^[a-z0-9][a-z0-9_-]{0,39}$/), command: z.string().min(1).max(200).optional(), args: z.array(z.string().max(500)).max(40).optional(), env: z.record(z.string().max(100), z.string().max(4096)).optional() }),
   'connectors/remove': z.object({ name: z.string().min(1).max(40) }),
+  'session/checkpoints': z.object({ sessionId: z.string().min(1) }),
+  'session/restore': z.object({ sessionId: z.string().min(1), turn: z.number().int().positive().optional(), path: z.string().min(1).max(4096).optional() }),
+  'session/changes': z.object({ sessionId: z.string().min(1), path: z.string().min(1).max(4096).optional() }),
   'schedules/list': z.object({}).strict() as z.ZodType<Record<string, never>>,
   'schedules/cancel': z.object({ id: z.string().min(1).max(40) }),
   'skills/list': z.object({}).strict() as z.ZodType<Record<string, never>>,
@@ -253,6 +256,16 @@ export async function startWebServer(options: WebServerOptions): Promise<WebServ
       }
       case 'connectors/remove':
         return { deleted: connectors().remove((params as Methods['connectors/remove']['params']).name) }
+      case 'session/checkpoints':
+        return hub.checkpoints((params as Methods['session/checkpoints']['params']).sessionId)
+      case 'session/restore': {
+        const r = params as Methods['session/restore']['params']
+        return hub.restore(r.sessionId, r.turn, r.path)
+      }
+      case 'session/changes': {
+        const r = params as Methods['session/changes']['params']
+        return hub.changes(r.sessionId, r.path)
+      }
       case 'schedules/list':
         return hub.schedules.list()
       case 'schedules/cancel':

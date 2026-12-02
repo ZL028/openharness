@@ -1,8 +1,9 @@
+import { execFile } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { existsSync, statSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { ScheduleStore } from '@openharness/assistant'
-import { costWithoutCache, estimateCostUsd, sessionStats, sessionTitle, type ApprovalAnswer, type ApprovalRequest, type Interaction, type PermissionMode, type SessionEvent } from '@openharness/core'
+import { CheckpointStore, costWithoutCache, estimateCostUsd, sessionStats, sessionTitle, type ApprovalAnswer, type ApprovalRequest, type Interaction, type PermissionMode, type SessionEvent } from '@openharness/core'
 import type { ModelProvider } from '@openharness/llm'
 import type {
   InteractionRequest,
@@ -11,6 +12,8 @@ import type {
   MemoryView,
   ProfileName,
   SessionHitView,
+  CheckpointView,
+  GitChangesView,
   ModelSelectionView,
   NotificationName,
   Notifications,
@@ -198,8 +201,58 @@ export class SessionHub {
     }
     const deleted = sessionStore().delete(sessionId)
     memoryStore().forgetSession(sessionId)
+    new CheckpointStore(join(harnessHome(), 'checkpoints', sessionId)).clear()
     this.#broadcast('session/listChanged', {})
     return { deleted }
+  }
+
+  /** Files each turn changed through file tools (snapshots taken before the first write). */
+  async checkpoints(sessionId: string): Promise<CheckpointView[]> {
+    return (await this.#ensure(sessionId)).runtime.checkpoints.list()
+  }
+
+  /** Puts files back as they were before 	urn (all files touched since, or one), and tells the model. */
+  async restore(sessionId: string, turn: number | undefined, path?: string): Promise<{ restored: string[]; skipped: string[] }> {
+    const live = await this.#ensure(sessionId)
+    if (live.runtime.agent.running) throw new HubError('会话正在执行，请先停止再撤销', 'conflict')
+    const store = live.runtime.checkpoints
+    const from = turn ?? (path ? store.firstTurn(path) : undefined)
+    if (from === undefined) throw new HubError('没有可恢复的检查点', 'invalid')
+    const result = store.restore(from, path)
+    if (result.restored.length) {
+      live.runtime.session.append({
+        type: 'user_message',
+        source: 'system',
+        content: [{ type: 'text', text: `The user reverted these files to their state before turn ${from}: ${result.restored.join(', ')}. Re-read them before any further edit.` }],
+      })
+    }
+    return result
+  }
+
+  /** git status of the session folder plus, when asked, one file's diff against HEAD. */
+  async changes(sessionId: string, path?: string): Promise<GitChangesView> {
+    const cwd = sessionStore().list().find((s) => s.id === sessionId)?.cwd
+    if (!cwd) throw new HubError(`会话不存在：${sessionId}`, 'not_found')
+    const run = (dir: string, args: string[]) => new Promise<string>((ok, fail) => execFile('git', args, { cwd: dir, maxBuffer: 8 * 1024 * 1024, windowsHide: true }, (error, stdout) => (error ? fail(Object.assign(error, { stdout })) : ok(stdout))))
+    let root: string
+    try {
+      root = resolve((await run(cwd, ['rev-parse', '--show-toplevel'])).trim())
+    } catch {
+      return { repo: false, files: [] }
+    }
+    // Porcelain paths are relative to the top level, so every command runs there.
+    const git = (args: string[]) => run(root, args)
+    const status = await git(['status', '--porcelain=v1', '-uall'])
+    const files = status
+      .split('\n')
+      .filter(Boolean)
+      .map((line) => ({ status: line.slice(0, 2).trim() || 'M', path: line.slice(3).replace(/^.* -> /, '').replace(/^"|"$/g, '') }))
+    let diff: string | undefined
+    if (path) {
+      const entry = files.find((f) => f.path === path)
+      diff = entry?.status === '??' ? (await git(['diff', '--no-index', '--', process.platform === 'win32' ? 'NUL' : '/dev/null', path]).catch((e: { stdout?: string }) => e.stdout ?? '')) : await git(['diff', 'HEAD', '--', path]).catch(() => git(['diff', '--', path]))
+    }
+    return { repo: true, root, files, ...(diff !== undefined ? { diff } : {}) }
   }
 
   /** Sidebar content search over the full-text index of conversations. */
