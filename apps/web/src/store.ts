@@ -108,6 +108,12 @@ interface Actions {
 
 let client: RpcClient | undefined
 
+/** Web search API key status / update (the key itself never comes back). */
+export function searchConfig(apiKey?: string | null) {
+  if (!client) return Promise.reject(new Error('未连接到服务'))
+  return apiKey === undefined ? client.call('search/getConfig', {}) : client.call('search/setKey', { apiKey })
+}
+
 /** Folder listing for the workspace picker (not part of the store state). */
 export function listDirs(path?: string) {
   if (!client) return Promise.reject(new Error('未连接到服务'))

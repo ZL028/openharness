@@ -55,6 +55,9 @@ export interface Methods {
   'models/removeModel': { params: { provider: string; model: string }; result: ModelInfoView[] }
   /** Overrides a model's reasoning levels / fast mode; null restores the defaults. */
   'models/setCapabilities': { params: { provider: string; model: string; capabilities: { efforts?: EffortName[]; canDisable?: boolean; fast?: boolean } | null }; result: ModelInfoView[] }
+  /** Web search API (Tavily) key status; the key itself is never returned. */
+  'search/getConfig': { params: Record<string, never>; result: { hasKey: boolean; keyHint: string | null } }
+  'search/setKey': { params: { apiKey: string | null }; result: { hasKey: boolean; keyHint: string | null } }
   'settings/get': { params: Record<string, never>; result: AppSettingsView }
   'settings/set': { params: Partial<AppSettingsView>; result: AppSettingsView }
   'session/open': { params: { sessionId: string }; result: SessionOpened }

@@ -1,14 +1,14 @@
 import type { EffortName, MemoryView, ModelInfoView, ProtocolName } from '@openharness/protocol'
 import clsx from 'clsx'
-import { Bell, Brain, Download, ExternalLink, KeyRound, Monitor, Moon, Palette, Pin, PinOff, Plus, ShieldAlert, Sun, Trash2, X } from 'lucide-react'
+import { Bell, Brain, Download, ExternalLink, KeyRound, Monitor, Moon, Palette, Pin, PinOff, Plus, ShieldAlert, Sparkles, Sun, Trash2, X } from 'lucide-react'
 import { Dialog } from 'radix-ui'
 import { useEffect, useState } from 'react'
 import { create } from 'zustand'
 import { useSettings, type FontSize, type ThemePreference } from '../settings.ts'
-import { useStore } from '../store.ts'
+import { searchConfig, useStore } from '../store.ts'
 import styles from '../App.module.css'
 
-type Tab = 'appearance' | 'models' | 'memory' | 'permissions'
+type Tab = 'appearance' | 'models' | 'assistant' | 'memory' | 'permissions'
 
 const useDialog = create<{ open: boolean; tab: Tab; provider: string | undefined }>(() => ({ open: false, tab: 'appearance', provider: undefined }))
 
@@ -19,6 +19,7 @@ export function openSettings(tab: Tab = 'appearance', provider?: string): void {
 const TABS: Array<[Tab, string, typeof Palette]> = [
   ['appearance', '外观', Palette],
   ['models', '模型与密钥', KeyRound],
+  ['assistant', '助手', Sparkles],
   ['memory', '记忆', Brain],
   ['permissions', '权限', ShieldAlert],
 ]
@@ -46,6 +47,7 @@ export function SettingsDialog() {
             </Dialog.Close>
             {tab === 'appearance' && <Appearance />}
             {tab === 'models' && <Models />}
+            {tab === 'assistant' && <AssistantPage />}
             {tab === 'memory' && <MemoryPage />}
             {tab === 'permissions' && <Permissions />}
           </div>
@@ -122,6 +124,63 @@ function Appearance() {
             <Bell size={14} /> 后台通知
           </span>
           <Switch on={notifications} onChange={(on) => void toggleNotifications(on)} label="后台通知" />
+        </div>
+      </Group>
+    </>
+  )
+}
+
+function AssistantPage() {
+  const [config, setConfig] = useState<{ hasKey: boolean; keyHint: string | null }>()
+  const [key, setKey] = useState('')
+  const [status, setStatus] = useState<string>()
+  useEffect(() => {
+    void searchConfig().then(setConfig).catch(() => undefined)
+  }, [])
+  const save = (value: string | null) =>
+    void searchConfig(value)
+      .then((next) => {
+        setConfig(next)
+        setKey('')
+        setStatus(value ? '已保存' : '已移除')
+      })
+      .catch((error: unknown) => setStatus(error instanceof Error ? error.message : String(error)))
+  return (
+    <>
+      <h3 className={styles.pageTitle}>助手</h3>
+      <Group title="联网搜索" hint="不填也能用：会读取必应的搜索结果页。填入 Tavily API Key 后搜索更快、更稳定。Key 只保存在本机 ~/.openharness/models.json。">
+        <label className={styles.cardField}>
+          <span>
+            Tavily API Key
+            <a href="https://app.tavily.com/" target="_blank" rel="noreferrer">
+              获取 <ExternalLink size={11} />
+            </a>
+          </span>
+          <input type="password" autoComplete="off" value={key} onChange={(e) => setKey(e.target.value)} placeholder={config?.keyHint ? `已设置 ${config.keyHint}` : '可选'} />
+        </label>
+        <div className={styles.cardActions}>
+          {status && <span className={styles.formStatus}>{status}</span>}
+          {config?.hasKey && (
+            <button type="button" className={styles.secondaryButton} onClick={() => save(null)}>
+              移除
+            </button>
+          )}
+          <button type="button" className={styles.primaryButton} disabled={!key.trim()} onClick={() => save(key.trim())}>
+            保存
+          </button>
+        </div>
+      </Group>
+      <Group title="浏览器" hint="助手模式会打开一个专用浏览器（登录状态保存在 ~/.openharness/browser-profile）。在里面登录一次携程、美团等网站，之后它就能看到会员价和可领的优惠券；遇到验证码或短信登录会请你来完成。付款永远由你自己操作。">
+        <div className={styles.cardRow}>
+          <span className={styles.rowLabel}>
+            天气与地图
+            <small>天气来自 Open-Meteo，地图用高德 / 百度的网页链接，都不需要 Key</small>
+          </span>
+        </div>
+      </Group>
+      <Group title="场景清单" hint="内置：订酒店、机票火车票、找餐厅、出行规划、购物比价、办事流程。在 ~/.openharness/skills 里放 Markdown 文件（文件名即场景名）可以添加或覆盖清单。">
+        <div className={styles.cardRow}>
+          <span className={styles.rowLabel}>助手开始这类任务前会先加载清单，按清单逐项检查后再给出建议</span>
         </div>
       </Group>
     </>

@@ -75,6 +75,8 @@ const paramSchemas: { [M in MethodName]: z.ZodType<Methods[M]['params']> } = {
     model: z.string().min(1).max(200),
     capabilities: z.object({ efforts: z.array(z.enum(['low', 'medium', 'high', 'max'])).max(4).optional(), canDisable: z.boolean().optional(), fast: z.boolean().optional() }).strict().nullable(),
   }),
+  'search/getConfig': z.object({}).strict() as z.ZodType<Record<string, never>>,
+  'search/setKey': z.object({ apiKey: z.string().max(4096).nullable() }),
   'settings/get': z.object({}).strict() as z.ZodType<Record<string, never>>,
   'settings/set': z.object({ fullAccessNoConfirm: z.boolean().optional(), hiddenWorkspaces: z.array(z.string().max(4096)).max(500).optional(), memoryEnabled: z.boolean().optional() }).strict(),
   'session/open': z.object({ sessionId }),
@@ -226,6 +228,11 @@ export async function startWebServer(options: WebServerOptions): Promise<WebServ
         return hub.exportMemories()
       case 'search/sessions':
         return hub.searchSessions((params as Methods['search/sessions']['params']).query)
+      case 'search/getConfig':
+        return { hasKey: !!hub.registry.searchKey(), keyHint: hub.registry.searchKeyHint() }
+      case 'search/setKey':
+        hub.registry.setSearchKey((params as Methods['search/setKey']['params']).apiKey)
+        return { hasKey: !!hub.registry.searchKey(), keyHint: hub.registry.searchKeyHint() }
       case 'settings/get':
         return readSettings()
       case 'settings/set':

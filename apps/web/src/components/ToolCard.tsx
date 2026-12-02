@@ -4,6 +4,9 @@ import {
   AppWindow,
   Bot,
   Brain,
+  CloudSun,
+  LayoutList,
+  MapPin,
   Braces,
   Camera,
   ChevronRight,
@@ -101,6 +104,12 @@ export function describe(item: ToolItem): Description {
   if (name === 'ask_user_question') return { icon: MessageCircleQuestion, verb: '提问', target: '' }
   if (name === 'exit_plan_mode') return { icon: ListChecks, verb: '提交计划', target: '' }
   if (name === 'update_goal') return { icon: Flag, verb: '更新目标', target: str(input.status) }
+  if (name === 'weather') return { icon: CloudSun, verb: '查天气', target: str(input.place) }
+  if (name === 'web_search') return { icon: Search, verb: '搜索网页', target: str(input.query) }
+  if (name === 'web_fetch') return { icon: Globe, verb: '阅读网页', target: str(input.url) }
+  if (name === 'map_link') return { icon: MapPin, verb: '地图', target: input.kind === 'route' ? `${str(input.from)} → ${str(input.to)}` : str(input.query) }
+  if (name === 'checklist') return { icon: ListChecks, verb: '加载清单', target: str(input.scenario) }
+  if (name === 'present_options') return { icon: LayoutList, verb: '推荐方案', target: str(input.title) }
   if (name === 'memory_save') return { icon: Brain, verb: '记住', target: str(input.content) }
   if (name === 'memory_search') return { icon: Brain, verb: '回忆', target: str(input.query) }
   if (name === 'memory_forget') return { icon: Brain, verb: '忘记', target: `#${String(input.id ?? '')}` }
@@ -144,6 +153,12 @@ export function ActivityRow({ item, nested = false }: { item: ToolItem; nested?:
         {hasDetail && <ChevronRight size={13} className={clsx(styles.chevron, expanded && styles.chevronOpen)} />}
       </button>
       {!nested && item.images && item.images.length > 0 && <Thumbnails images={item.images} />}
+      {!nested && item.name === 'present_options' && <OptionCards input={item.input} />}
+      {!nested && item.name === 'map_link' && item.status === 'done' && item.result?.startsWith('http') && (
+        <a className={styles.mapButton} href={item.result} target="_blank" rel="noreferrer">
+          <MapPin size={13} /> 打开地图
+        </a>
+      )}
       {expanded && <div className={styles.detail}>{renderDetail(item)}</div>}
     </div>
   )
@@ -174,6 +189,61 @@ export function ExploreGroup({ tools }: { tools: ToolItem[] }) {
           ))}
         </div>
       )}
+    </div>
+  )
+}
+
+interface OptionInput {
+  name: string
+  price?: string
+  rating?: string
+  address?: string
+  highlights?: string[]
+  drawbacks?: string[]
+  url?: string
+  mapUrl?: string
+  source?: string
+}
+
+/** Recommendation cards from present_options: always visible, the point of the tool. */
+function OptionCards({ input }: { input: unknown }) {
+  const options = ((input ?? {}) as { options?: OptionInput[] }).options ?? []
+  if (!options.length) return null
+  return (
+    <div className={styles.options}>
+      {options.map((o, i) => (
+        <div key={`${o.name}-${i}`} className={styles.optionCard}>
+          <div className={styles.optionHead}>
+            <span className={styles.optionName}>{o.name}</span>
+            {o.rating && <span className={styles.optionRating}>{o.rating}</span>}
+          </div>
+          {o.price && <div className={styles.optionPrice}>{o.price}</div>}
+          {o.address && <div className={styles.optionMeta}>{o.address}</div>}
+          {o.highlights?.map((h) => (
+            <div key={h} className={styles.optionPro}>
+              + {h}
+            </div>
+          ))}
+          {o.drawbacks?.map((d) => (
+            <div key={d} className={styles.optionCon}>
+              − {d}
+            </div>
+          ))}
+          <div className={styles.optionLinks}>
+            {o.url && (
+              <a href={o.url} target="_blank" rel="noreferrer">
+                查看
+              </a>
+            )}
+            {o.mapUrl && (
+              <a href={o.mapUrl} target="_blank" rel="noreferrer">
+                地图
+              </a>
+            )}
+            {o.source && <span className={styles.optionSource}>{o.source}</span>}
+          </div>
+        </div>
+      ))}
     </div>
   )
 }
