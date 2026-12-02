@@ -1,6 +1,6 @@
 import type { InteractionRequest, InteractionResponse } from '@openharness/protocol'
 import clsx from 'clsx'
-import { FilePen, ListTodo, Monitor, Plug, ShieldAlert, SquareTerminal, MessageCircleQuestion } from 'lucide-react'
+import { FilePen, ListTodo, LocateFixed, Monitor, Plug, ShieldAlert, SquareTerminal, MessageCircleQuestion } from 'lucide-react'
 import { AnimatePresence, motion } from 'motion/react'
 import { useEffect, useState } from 'react'
 import styles from './InteractionCard.module.css'
@@ -78,6 +78,7 @@ export function ActionSheet({ requests, onRespond }: { requests: InteractionRequ
           {request.kind === 'approval' && <ApprovalSheet request={request} onRespond={(r) => onRespond(request.requestId, r)} />}
           {request.kind === 'plan' && <PlanSheet request={request} onRespond={(r) => onRespond(request.requestId, r)} />}
           {request.kind === 'questions' && <QuestionsSheet request={request} onRespond={(r) => onRespond(request.requestId, r)} />}
+          {request.kind === 'location' && <LocationSheet request={request} onRespond={(r) => onRespond(request.requestId, r)} />}
           {requests.length > 1 && <div className={styles.more}>还有 {requests.length - 1} 项等待处理</div>}
         </motion.div>
       )}
@@ -137,6 +138,43 @@ function ApprovalSheet({ request, onRespond }: { request: Approval; onRespond: (
         )}
         <button type="button" className={styles.primary} onClick={() => onRespond({ kind: 'approval', decision: 'allow_once' })}>
           允许 <kbd>Y</kbd>
+        </button>
+      </div>
+    </>
+  )
+}
+
+/** Device location for the assistant: asked every time, answered by the browser's geolocation (WGS-84). */
+function LocationSheet({ request, onRespond }: { request: Extract<InteractionRequest, { kind: 'location' }>; onRespond: (r: InteractionResponse) => void }) {
+  const [locating, setLocating] = useState(false)
+  const decline = (error?: string) => onRespond({ kind: 'location', position: null, ...(error ? { error } : {}) })
+  const allow = () => {
+    if (!('geolocation' in navigator)) return decline('geolocation unavailable')
+    setLocating(true)
+    navigator.geolocation.getCurrentPosition(
+      (p) => onRespond({ kind: 'location', position: { latitude: p.coords.latitude, longitude: p.coords.longitude, accuracy: p.coords.accuracy } }),
+      (e) => decline(e.message || `error ${e.code}`),
+      { enableHighAccuracy: true, timeout: 15_000, maximumAge: 60_000 },
+    )
+  }
+  return (
+    <>
+      <div className={styles.head}>
+        <span className={styles.badge}>
+          <LocateFixed size={15} />
+        </span>
+        <div className={styles.headText}>
+          <div className={styles.title}>获取你的位置</div>
+          <div className={styles.reason}>{request.reason}。只用于这一次，不会记进长期记忆；不允许时会改用 IP 粗略估算城市。</div>
+        </div>
+      </div>
+      <div className={styles.actions}>
+        <span className={styles.spacer} />
+        <button type="button" className={styles.secondary} disabled={locating} onClick={() => decline()}>
+          不允许
+        </button>
+        <button type="button" className={styles.primary} disabled={locating} onClick={allow}>
+          {locating ? '正在定位…' : '允许这一次'}
         </button>
       </div>
     </>

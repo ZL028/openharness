@@ -75,3 +75,21 @@ describe('skill library', () => {
     expect(() => library.save('Bad Name', 't', 'b')).toThrow()
   })
 })
+
+describe('location', () => {
+  it('uses the device position when allowed, else an IP estimate', async () => {
+    const { locationTools } = await import('../src/index.ts')
+    const fakeFetch = (async (url: string | URL | Request) =>
+      String(url).includes('bigdatacloud')
+        ? new Response(JSON.stringify({ countryName: '中国', principalSubdivision: '四川省', city: '成都市', locality: '锦江区' }))
+        : new Response(JSON.stringify({ latitude: 30.6, longitude: 104.0, city: 'Chengdu', region: 'Sichuan', country_name: 'China' }))) as typeof fetch
+    const [tool] = locationTools({ fetch: fakeFetch })
+    const withUser = (position: { latitude: number; longitude: number; accuracy?: number } | null) =>
+      ({ ...context, interaction: { reviewPlan: async () => ({ approved: true }), askQuestions: async () => [], locate: async () => position } }) as unknown as ToolContext
+    const device = (await tool!.execute({ reason: '找附近酒店' }, withUser({ latitude: 30.65739, longitude: 104.08053, accuracy: 35 }))).content as string
+    expect(device).toContain('中国 四川省 成都市 锦江区 — 30.65739, 104.08053 (WGS-84, device location, ±35 m)')
+    const ip = (await tool!.execute({ reason: '找附近酒店' }, withUser(null))).content as string
+    expect(ip).toContain('declined')
+    expect(ip).toContain('IP estimate')
+  })
+})

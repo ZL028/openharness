@@ -71,11 +71,13 @@ export type InteractionRequest =
   | { requestId: string; sessionId: string; kind: 'approval'; callId: string; tool: string; reason: string; target: string; rememberable: boolean }
   | { requestId: string; sessionId: string; kind: 'plan'; plan: string }
   | { requestId: string; sessionId: string; kind: 'questions'; questions: Array<{ question: string; options?: string[] }> }
+  | { requestId: string; sessionId: string; kind: 'location'; reason: string }
 
 export type InteractionResponse =
   | { kind: 'approval'; decision: 'allow_once' | 'allow_always' | 'reject'; feedback?: string }
   | { kind: 'plan'; approved: boolean; feedback?: string }
   | { kind: 'questions'; answers: string[] }
+  | { kind: 'location'; position: { latitude: number; longitude: number; accuracy?: number } | null; error?: string }
 
 export type ProfileName = 'engineering' | 'assistant'
 

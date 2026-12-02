@@ -2,7 +2,7 @@ import type { InteractionRequest } from '@openharness/protocol'
 import { useEffect } from 'react'
 import { useSettings } from '../settings.ts'
 
-const KIND_TEXT = { approval: '需要你确认一个操作', plan: '计划等待你批准', questions: '模型在等你回答问题' } as const
+const KIND_TEXT = { approval: '需要你确认一个操作', plan: '计划等待你批准', questions: '模型在等你回答问题', location: '助手想获取你的位置' } as const
 
 /** Title flash and an optional system notification while requests wait and the window is in the background. */
 export function useAttention(requests: InteractionRequest[]): void {

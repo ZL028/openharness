@@ -106,6 +106,7 @@ const paramSchemas: { [M in MethodName]: z.ZodType<Methods[M]['params']> } = {
       z.object({ kind: z.literal('approval'), decision: z.enum(['allow_once', 'allow_always', 'reject']), feedback: z.string().optional() }),
       z.object({ kind: z.literal('plan'), approved: z.boolean(), feedback: z.string().optional() }),
       z.object({ kind: z.literal('questions'), answers: z.array(z.string()) }),
+  z.object({ kind: z.literal('location'), position: z.object({ latitude: z.number().min(-90).max(90), longitude: z.number().min(-180).max(180), accuracy: z.number().nonnegative().optional() }).nullable(), error: z.string().max(500).optional() }),
     ]),
   }),
 }

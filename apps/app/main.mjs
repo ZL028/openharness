@@ -134,7 +134,10 @@ function createWindow(url) {
 }
 
 app.on('web-contents-created', (_event, contents) => {
-  contents.session.setPermissionRequestHandler((_wc, _permission, callback) => callback(false))
+  // Deny everything except location for the local app page (the assistant's get_location asks the user first).
+  const allowed = (permission, url) => permission === 'geolocation' && !!origin && safeOrigin(url) === origin
+  contents.session.setPermissionRequestHandler((_wc, permission, callback, details) => callback(allowed(permission, details.requestingUrl)))
+  contents.session.setPermissionCheckHandler((_wc, permission, requestingOrigin) => allowed(permission, requestingOrigin))
 })
 
 app.whenReady().then(async () => {
@@ -152,3 +155,11 @@ app.whenReady().then(async () => {
 app.on('second-instance', () => BrowserWindow.getAllWindows()[0]?.focus())
 app.on('window-all-closed', () => app.quit())
 app.on('before-quit', () => server?.kill())
+
+function safeOrigin(url) {
+  try {
+    return new URL(url).origin
+  } catch {
+    return ''
+  }
+}

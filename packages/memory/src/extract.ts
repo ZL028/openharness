@@ -7,7 +7,7 @@ Remember only durable, reusable information about the user or their projects:
 - profile: who the user is and stable preferences (home city, travel and hotel preferences, diet, how they like answers, loyalty memberships, which bank issues their cards)
 - fact: other lasting facts (deadlines, appointments, plans, important decisions and their outcome)
 - project: conventions of the current workspace (tools, commands, rules, decisions)
-Do NOT remember: one-off task details, things only true for this moment, anything already in the existing memories, and never secrets (passwords, keys, tokens, ID / passport / card numbers, verification codes).
+Do NOT remember: one-off task details, things only true for this moment, anything already in the existing memories, the user's current position or coordinates (a home city is fine), and never secrets (passwords, keys, tokens, ID / passport / card numbers, verification codes).
 If the user corrects or revokes something in the existing memories, list its id in "forget".
 Write memories as short standalone sentences in the user's language.
 

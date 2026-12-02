@@ -22,7 +22,7 @@ describe('connectors', () => {
     expect(store.list().find((c) => c.name === 'amap')).toEqual({ name: 'amap', command: 'npx', args: ['-y', '@amap/amap-maps-mcp-server'], env: ['AMAP_MAPS_API_KEY'], missing: [] })
     expect(JSON.stringify(store.list())).not.toContain('secret-key')
     expect(await run(list, {})).toContain('12306: 12306 火车票')
-    expect(Object.keys(loadMcpConfig({ home, cwd: home }).servers).sort()).toEqual(['12306', 'amap', 'weather-x'])
+    expect(Object.keys(loadMcpConfig({ home, cwd: home }).servers).toSorted()).toEqual(['12306', 'amap', 'weather-x'])
     expect(store.remove('weather-x')).toBe(true)
     expect(readFileSync(join(home, 'mcp.json'), 'utf8')).not.toContain('weather-x')
   })

@@ -460,6 +460,10 @@ export class SessionHub {
         const response = await this.#ask({ requestId: randomUUID(), sessionId: sessionId(), kind: 'questions', questions }, signal)
         return response.answers
       },
+      locate: async (reason, signal) => {
+        const response = await this.#ask({ requestId: randomUUID(), sessionId: sessionId(), kind: 'location', reason }, signal)
+        return response.position
+      },
     }
   }
 }

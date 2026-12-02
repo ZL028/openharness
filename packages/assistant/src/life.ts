@@ -110,13 +110,14 @@ export function lifeTools(options: { fetch?: typeof fetch; checklistDir?: string
         from: z.string().max(120).optional().describe('route: start, e.g. "成都东站"'),
         to: z.string().max(120).optional().describe('route: destination'),
         mode: z.enum(['driving', 'transit', 'walking', 'riding']).optional(),
+        near: z.string().regex(/^-?\d+(\.\d+)?,-?\d+(\.\d+)?$/).optional().describe('search: "longitude,latitude" (WGS-84, from get_location) to search around'),
       }),
       concurrencySafe: true,
       label: (input) => (input.kind === 'search' ? (input.query ?? '') : `${input.from ?? ''} → ${input.to ?? ''}`),
       async execute(input) {
         if (input.kind === 'search') {
           if (!input.query) return { content: 'query is required for a search link', isError: true }
-          const params = new URLSearchParams({ keyword: input.query, ...(input.city ? { city: input.city } : {}), src: 'openharness', callnative: '0' })
+          const params = new URLSearchParams({ keyword: input.query, ...(input.city ? { city: input.city } : {}), ...(input.near ? { center: input.near, coordinate: 'wgs84' } : {}), src: 'openharness', callnative: '0' })
           return { content: `https://uri.amap.com/search?${params}` }
         }
         if (!input.from || !input.to) return { content: 'from and to are required for a route link', isError: true }
