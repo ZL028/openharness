@@ -1,6 +1,13 @@
 import { resultText, type AgentEvent, type SessionEvent } from '@openharness/core'
-import { addUsage, emptyUsage, type Usage } from '@openharness/llm'
+import { addUsage, emptyUsage, type ToolResultContent, type Usage } from '@openharness/llm'
 import type { WireEvent } from '@openharness/protocol'
+
+/** Images in a tool result as data URLs, so the UI can show screenshots. */
+function imagesOf(content: ToolResultContent): { images?: string[] } {
+  if (typeof content === 'string') return {}
+  const images = content.flatMap((block) => (block.type === 'image' ? [`data:${block.source.media_type};base64,${block.source.data}`] : []))
+  return images.length ? { images } : {}
+}
 
 /** Maps a live agent event to its wire form; UI-irrelevant events map to null. */
 export function toWire(event: AgentEvent): WireEvent | null {
@@ -20,7 +27,7 @@ export function toWire(event: AgentEvent): WireEvent | null {
     case 'assistant_message':
       return { type: 'assistant_message', usage: event.usage }
     case 'tool_result':
-      return { type: 'tool_result', id: event.id, name: event.name, text: resultText(event.content), isError: event.isError, durationMs: event.durationMs }
+      return { type: 'tool_result', id: event.id, name: event.name, text: resultText(event.content), isError: event.isError, durationMs: event.durationMs, ...imagesOf(event.content) }
     case 'compaction_start':
       return { type: 'compaction_start', tokensBefore: event.tokensBefore }
     case 'compaction':
@@ -67,7 +74,7 @@ export function snapshotEvents(events: readonly SessionEvent[], labelOf: (tool: 
         }
         break
       case 'tool_result':
-        out.push({ type: 'tool_result', id: event.callId, name: event.name, text: resultText(event.content), isError: event.isError, durationMs: event.durationMs })
+        out.push({ type: 'tool_result', id: event.callId, name: event.name, text: resultText(event.content), isError: event.isError, durationMs: event.durationMs, ...imagesOf(event.content) })
         break
       case 'plan_mode':
         out.push({ type: 'plan_mode', active: event.active })

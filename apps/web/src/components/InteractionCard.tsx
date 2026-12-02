@@ -17,7 +17,7 @@ export function InteractionCard({ request, onRespond }: { request: InteractionRe
 function Approval({ request, onRespond }: { request: Extract<InteractionRequest, { kind: 'approval' }>; onRespond: (r: InteractionResponse) => void }) {
   const [feedback, setFeedback] = useState('')
   return (
-    <div className={styles.card} data-kind="approval">
+    <div id={`req-${request.requestId}`} className={styles.card} data-kind="approval">
       <div className={styles.title}>需要你的确认 · {request.tool}</div>
       <pre className={styles.target}>{request.target}</pre>
       <div className={styles.reason}>原因：this action {request.reason}</div>
@@ -42,7 +42,7 @@ function Approval({ request, onRespond }: { request: Extract<InteractionRequest,
 function PlanReview({ request, onRespond }: { request: Extract<InteractionRequest, { kind: 'plan' }>; onRespond: (r: InteractionResponse) => void }) {
   const [feedback, setFeedback] = useState('')
   return (
-    <div className={styles.card} data-kind="plan">
+    <div id={`req-${request.requestId}`} className={styles.card} data-kind="plan">
       <div className={styles.title}>计划待批准</div>
       <div className={styles.plan}>
         <Markdown source={request.plan} />
@@ -64,7 +64,7 @@ function Questions({ request, onRespond }: { request: Extract<InteractionRequest
   const [answers, setAnswers] = useState<string[]>(() => request.questions.map(() => ''))
   const update = (index: number, value: string) => setAnswers((prev) => prev.map((a, i) => (i === index ? value : a)))
   return (
-    <div className={styles.card} data-kind="questions">
+    <div id={`req-${request.requestId}`} className={styles.card} data-kind="questions">
       <div className={styles.title}>模型想问你</div>
       {request.questions.map((q, i) => (
         <div key={q.question} className={styles.question}>

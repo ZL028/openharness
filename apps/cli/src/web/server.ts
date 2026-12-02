@@ -54,6 +54,9 @@ const paramSchemas: { [M in MethodName]: z.ZodType<Methods[M]['params']> } = {
   'session/setPlanMode': z.object({ sessionId, active: z.boolean() }),
   'session/compact': z.object({ sessionId, focus: z.string().optional() }),
   'session/mcp': z.object({ sessionId }),
+  'session/rename': z.object({ sessionId, title: z.string().min(1).max(200) }),
+  'session/delete': z.object({ sessionId }),
+  'session/stats': z.object({ sessionId }),
   'interaction/respond': z.object({
     requestId: z.string(),
     response: z.discriminatedUnion('kind', [
@@ -141,6 +144,12 @@ export async function startWebServer(options: WebServerOptions): Promise<WebServ
       }
       case 'session/mcp':
         return hub.mcp(p.sessionId)
+      case 'session/rename':
+        return hub.rename(p.sessionId, (params as Methods['session/rename']['params']).title)
+      case 'session/delete':
+        return hub.delete(p.sessionId)
+      case 'session/stats':
+        return hub.stats(p.sessionId)
       case 'interaction/respond': {
         const { requestId, response } = params as Methods['interaction/respond']['params']
         return hub.respond(requestId, response)

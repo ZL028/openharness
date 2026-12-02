@@ -115,3 +115,54 @@
   color: var(--accent);
   background: var(--accent-soft);
 }
+
+.pendingBar {
+  max-width: 860px;
+  width: 100%;
+  margin: 0 auto 8px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--card-color);
+  background: var(--card-soft);
+  color: var(--card-color);
+  font-weight: 500;
+  text-align: left;
+  animation: attention 1.6s ease-in-out infinite;
+}
+
+.pendingBar[data-kind='approval'] {
+  --card-color: var(--warning);
+  --card-soft: var(--warning-soft);
+}
+
+.pendingBar[data-kind='plan'] {
+  --card-color: var(--plan);
+  --card-soft: var(--plan-soft);
+}
+
+.pendingBar[data-kind='questions'] {
+  --card-color: var(--accent);
+  --card-soft: var(--accent-soft);
+}
+
+.keys {
+  flex: 1;
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+}
+
+.jump {
+  font-size: 12px;
+  text-decoration: underline;
+}
+
+@keyframes attention {
+  50% {
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--card-color) 25%, transparent);
+  }
+}

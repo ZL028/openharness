@@ -5,6 +5,7 @@ import type {
   PermissionModeName,
   ServerInfo,
   SessionOpened,
+  SessionStatsView,
   SessionStatus,
   SessionSummaryView,
   WireEvent,
@@ -27,6 +28,10 @@ export interface Methods {
   'session/setPlanMode': { params: { sessionId: string; active: boolean }; result: SessionStatus }
   'session/compact': { params: { sessionId: string; focus?: string }; result: SessionStatus }
   'session/mcp': { params: { sessionId: string }; result: McpServerView[] }
+  'session/rename': { params: { sessionId: string; title: string }; result: { title: string } }
+  /** Deletes the session log (and its subagent logs). Refused while the session is running. */
+  'session/delete': { params: { sessionId: string }; result: { deleted: boolean } }
+  'session/stats': { params: { sessionId: string }; result: SessionStatsView }
   'interaction/respond': { params: { requestId: string; response: InteractionResponse }; result: { accepted: boolean } }
 }
 

@@ -13,6 +13,8 @@ export type TurnEndReason = 'completed' | 'cancelled' | 'max_steps' | 'max_token
  */
 export type SessionEventBody =
   | { type: 'session_meta'; version: number; sessionId: string; cwd: string; createdAt: string; parent?: { sessionId: string; callId: string } }
+  /** A title chosen by the user; overrides the default (first user message). Log-only. */
+  | { type: 'session_title'; title: string }
   | { type: 'turn_start'; turn: number }
   /** `system` messages are harness notices (mode changes, reminders) rendered as <system-reminder> text. */
   | { type: 'user_message'; content: UserBlock[]; source: 'user' | 'steer' | 'system' }

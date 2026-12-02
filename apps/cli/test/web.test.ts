@@ -137,6 +137,17 @@ describe('web server', () => {
     client.close()
   })
 
+  it('renames, reports stats for, and deletes a session', async () => {
+    const client = await TestClient.connect(rpcUrl())
+    const opened = await client.call('session/create', { cwd: workspace })
+    expect(await client.call('session/rename', { sessionId: opened.sessionId, title: '  我的  任务 ' })).toEqual({ title: '我的 任务' })
+    expect((await client.call('session/list', {})).find((s) => s.id === opened.sessionId)?.title).toBe('我的 任务')
+    expect(await client.call('session/stats', { sessionId: opened.sessionId })).toMatchObject({ turns: 0, toolCalls: 0, costUsd: 0 })
+    expect(await client.call('session/delete', { sessionId: opened.sessionId })).toEqual({ deleted: true })
+    expect((await client.call('session/list', {})).some((s) => s.id === opened.sessionId)).toBe(false)
+    client.close()
+  })
+
   it('validates params and reports unknown sessions', async () => {
     const client = await TestClient.connect(rpcUrl())
     await expect(client.call('session/send', { sessionId: 'x', text: '' })).rejects.toThrow('text')

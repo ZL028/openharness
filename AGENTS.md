@@ -12,7 +12,7 @@ OpenHarness is a TypeScript pnpm monorepo (Node 24+). Packages export their `src
 - `packages/protocol` — environment-neutral wire protocol (JSON-RPC methods/notifications, `WireEvent`, interactions) and the `applyEvent` timeline reducer shared by server and browser
 - `apps/cli` — `openharness` CLI (`pnpm oh <command>`); `src/web/` is the web server (`server.ts` HTTP + WS + auth, `hub.ts` live sessions and interactions, `wire.ts` event mapping); `apps/cli/test` holds replay and web-server tests
 - `apps/app` — Electron shell (`main.mjs`) that spawns `openharness web --port 0` with the system Node and loads its tokenised URL; `pnpm desktop`. If launched from an Electron-based terminal, unset `ELECTRON_RUN_AS_NODE` first
-- `apps/web` — React 19 client (Vite, Zustand + Immer, CSS Modules + clsx, no component library / Tailwind); has its own `tsconfig.json`, excluded from the root one
+- `apps/web` — React 19 client (Vite, Zustand + Immer, CSS Modules + clsx, lucide-react icons, @tanstack/react-virtual for the timeline; no component library / Tailwind). Keep `build.cssTarget` modern: lowering `light-dark()` breaks the manual theme switch; has its own `tsconfig.json`, excluded from the root one
 
 ## Commands
 

@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto'
-import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync } from 'node:fs'
+import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import { SESSION_FORMAT_VERSION, type SessionEvent, type SessionEventBody, type SessionEventOf } from './events.ts'
 
@@ -7,6 +7,17 @@ export interface SessionStore {
   append(sessionId: string, event: SessionEvent): void
   load(sessionId: string): SessionEvent[]
   list(): SessionSummary[]
+  /** Removes a session and the subagent sessions it started. Returns false if it did not exist. */
+  delete?(sessionId: string): boolean
+}
+
+/** The user-chosen title if any, else the first user message. */
+export function sessionTitle(events: readonly SessionEvent[]): string {
+  const custom = events.findLast((event) => event.type === 'session_title')
+  if (custom?.type === 'session_title') return custom.title
+  const firstUser = events.find((event) => event.type === 'user_message' && event.source === 'user')
+  const text = firstUser?.type === 'user_message' ? (firstUser.content.find((b) => b.type === 'text')?.text ?? '') : ''
+  return text.replace(/\s+/g, ' ').slice(0, 80)
 }
 
 export interface SessionSummary {
@@ -125,20 +136,36 @@ export class JsonlSessionStore implements SessionStore {
         const meta = events[0]
         // Subagent sessions are reached through their parent, not listed on their own.
         if (meta?.type !== 'session_meta' || meta.parent) continue
-        const firstUser = events.find((event) => event.type === 'user_message' && event.source === 'user')
-        const title = firstUser?.type === 'user_message' ? firstUser.content.find((b) => b.type === 'text')?.text ?? '' : ''
         summaries.push({
           id,
           cwd: meta.cwd,
           createdAt: meta.createdAt,
           updatedAt: statSync(this.path(id)).mtime.toISOString(),
-          title: title.replace(/\s+/g, ' ').slice(0, 80),
+          title: sessionTitle(events),
         })
       } catch {
         // skip unreadable sessions
       }
     }
     return summaries.toSorted((a, b) => b.updatedAt.localeCompare(a.updatedAt))
+  }
+
+  delete(sessionId: string): boolean {
+    const file = this.path(sessionId)
+    if (!existsSync(file)) return false
+    // Child (subagent) sessions only make sense with their parent.
+    for (const name of readdirSync(this.dir)) {
+      if (!name.endsWith('.jsonl') || name === `${sessionId}.jsonl`) continue
+      try {
+        const first = readFileSync(join(this.dir, name), 'utf8').split('\n', 1)[0] ?? ''
+        const meta = JSON.parse(first) as { type?: string; parent?: { sessionId?: string } }
+        if (meta.type === 'session_meta' && meta.parent?.sessionId === sessionId) rmSync(join(this.dir, name), { force: true })
+      } catch {
+        // ignore unreadable files
+      }
+    }
+    rmSync(file, { force: true })
+    return true
   }
 }
 

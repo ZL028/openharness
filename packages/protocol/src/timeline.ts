@@ -4,7 +4,16 @@ export type ToolStatus = 'running' | 'done' | 'error'
 
 export type TimelineItem =
   | { kind: 'user'; id: string; text: string; steer: boolean }
-  | { kind: 'assistant'; id: string; thinking: string; text: string; streaming: boolean }
+  | {
+      kind: 'assistant'
+      id: string
+      thinking: string
+      text: string
+      streaming: boolean
+      /** Wall-clock thinking time observed live (absent or ~0 for replayed history). */
+      thinkingStartedAt?: number
+      thinkingMs?: number
+    }
   | {
       kind: 'tool'
       id: string
@@ -15,6 +24,8 @@ export type TimelineItem =
       /** Live output while running (e.g. shell commands). */
       output: string
       result?: string
+      /** Images returned by the tool (data URLs), e.g. screenshots. */
+      images?: string[]
       durationMs?: number
       /** Activity of a subagent started by this call. */
       children?: TimelineItem[]
@@ -30,6 +41,8 @@ export interface Timeline {
   /** Shell output of the session, newest last, for terminal views. */
   terminal: string
   nextId: number
+  /** When the running turn started (client clock), for elapsed-time displays. */
+  turnStartedAt?: number
 }
 
 export function emptyTimeline(): Timeline {
@@ -54,7 +67,10 @@ function applyTo(state: Timeline, items: TimelineItem[], event: WireEvent, root:
       items.push({ kind: 'user', id: id(), text: event.text, steer: event.source === 'steer' })
       break
     case 'turn_start':
-      if (root) state.running = true
+      if (root) {
+        state.running = true
+        state.turnStartedAt = Date.now()
+      }
       break
     case 'thinking_delta':
     case 'text_delta': {
@@ -63,15 +79,18 @@ function applyTo(state: Timeline, items: TimelineItem[], event: WireEvent, root:
         last = { kind: 'assistant', id: id(), thinking: '', text: '', streaming: true }
         items.push(last)
       }
-      if (event.type === 'thinking_delta') last.thinking += event.text
-      else last.text += event.text
+      if (event.type === 'thinking_delta') {
+        last.thinkingStartedAt ??= Date.now()
+        last.thinking += event.text
+      } else {
+        if (last.thinkingStartedAt !== undefined && last.thinkingMs === undefined) last.thinkingMs = Date.now() - last.thinkingStartedAt
+        last.text += event.text
+      }
       break
     }
-    case 'assistant_message': {
-      const last = items.at(-1)
-      if (last?.kind === 'assistant') last.streaming = false
+    case 'assistant_message':
+      finishStreaming(items)
       break
-    }
     case 'tool_call': {
       finishStreaming(items)
       items.push({ kind: 'tool', id: event.id, name: event.name, label: event.label, input: event.input, status: 'running', output: '' })
@@ -98,6 +117,7 @@ function applyTo(state: Timeline, items: TimelineItem[], event: WireEvent, root:
       tool.status = event.isError ? 'error' : 'done'
       tool.result = event.text
       tool.durationMs = event.durationMs
+      if (event.images?.length) tool.images = event.images
       break
     }
     case 'step_retry':
@@ -147,7 +167,9 @@ function applyTo(state: Timeline, items: TimelineItem[], event: WireEvent, root:
 
 function finishStreaming(items: TimelineItem[]): void {
   const last = items.at(-1)
-  if (last?.kind === 'assistant') last.streaming = false
+  if (last?.kind !== 'assistant') return
+  last.streaming = false
+  if (last.thinkingStartedAt !== undefined && last.thinkingMs === undefined) last.thinkingMs = Date.now() - last.thinkingStartedAt
 }
 
 function findTool(items: TimelineItem[], id: string): Extract<TimelineItem, { kind: 'tool' }> | undefined {

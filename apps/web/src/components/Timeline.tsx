@@ -1,9 +1,11 @@
 import { cacheHitRate, type TimelineItem } from '@openharness/protocol'
+import { useVirtualizer } from '@tanstack/react-virtual'
 import clsx from 'clsx'
-import { memo, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { Brain, Check, ChevronRight, Copy, Layers, RotateCcw, Sparkles } from 'lucide-react'
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Markdown } from './Markdown.tsx'
 import styles from './Timeline.module.css'
-import { ToolCard } from './ToolCard.tsx'
+import { StatusDot, ToolCard, type ToolItem } from './ToolCard.tsx'
 
 const REASONS: Record<string, string> = {
   completed: '完成',
@@ -13,16 +15,50 @@ const REASONS: Record<string, string> = {
   error: '出错',
 }
 
-export function Timeline({ items, children }: { items: TimelineItem[]; children?: React.ReactNode }) {
-  const ref = useRef<HTMLDivElement>(null)
+type Row = { key: string; item: TimelineItem } | { key: string; group: ToolItem[] }
+
+/** Runs of 3+ consecutive tool calls collapse into one row ("执行了 N 个操作"). */
+function toRows(items: TimelineItem[]): Row[] {
+  const rows: Row[] = []
+  let run: ToolItem[] = []
+  const flush = () => {
+    if (run.length >= 3) rows.push({ key: `g-${run[0]!.id}`, group: run })
+    else for (const tool of run) rows.push({ key: tool.id, item: tool })
+    run = []
+  }
+  for (const item of items) {
+    if (item.kind === 'tool' && item.name !== 'todo_write' && item.name !== 'exit_plan_mode' && item.name !== 'subagent') run.push(item)
+    else {
+      flush()
+      rows.push({ key: item.id, item })
+    }
+  }
+  flush()
+  return rows
+}
+
+export function Timeline({ items, running, onRegenerate, children }: { items: TimelineItem[]; running: boolean; onRegenerate: () => void; children?: React.ReactNode }) {
+  const scrollRef = useRef<HTMLDivElement>(null)
   const [stick, setStick] = useState(true)
+  const rows = useMemo(() => toRows(items), [items])
+  const lastAssistant = useMemo(() => items.findLast((i) => i.kind === 'assistant')?.id, [items])
+
+  // Long sessions only render the rows on screen; heights are measured as they render.
+  const virtualizer = useVirtualizer({
+    count: rows.length,
+    getScrollElement: () => scrollRef.current,
+    estimateSize: () => 80,
+    overscan: 8,
+    getItemKey: (index) => rows[index]!.key,
+  })
 
   // Follow new output while the user is at the bottom; stop following when they scroll up.
   useLayoutEffect(() => {
-    if (stick && ref.current) ref.current.scrollTop = ref.current.scrollHeight
+    const el = scrollRef.current
+    if (stick && el) el.scrollTop = el.scrollHeight
   })
   useEffect(() => {
-    const el = ref.current
+    const el = scrollRef.current
     if (!el) return
     const onScroll = () => setStick(el.scrollHeight - el.scrollTop - el.clientHeight < 80)
     el.addEventListener('scroll', onScroll, { passive: true })
@@ -30,18 +66,52 @@ export function Timeline({ items, children }: { items: TimelineItem[]; children?
   }, [])
 
   return (
-    <div ref={ref} className={styles.scroller}>
+    <div ref={scrollRef} className={styles.scroller}>
       <div className={styles.column}>
-        {items.map((item) => (
-          <Item key={item.id} item={item} />
-        ))}
+        <div style={{ height: virtualizer.getTotalSize(), position: 'relative' }}>
+          {virtualizer.getVirtualItems().map((virtual) => {
+            const row = rows[virtual.index]!
+            return (
+              <div key={virtual.key} data-index={virtual.index} ref={virtualizer.measureElement} className={styles.row} style={{ transform: `translateY(${virtual.start}px)` }}>
+                {'group' in row ? <ToolGroup tools={row.group} /> : <Item item={row.item} canRegenerate={!running && row.item.id === lastAssistant} onRegenerate={onRegenerate} />}
+              </div>
+            )
+          })}
+        </div>
         {children}
       </div>
     </div>
   )
 }
 
-const Item = memo(function Item({ item }: { item: TimelineItem }) {
+function ToolGroup({ tools }: { tools: ToolItem[] }) {
+  const attention = tools.some((t) => t.status !== 'done')
+  const [open, setOpen] = useState(false)
+  const expanded = open || attention
+  return (
+    <div className={styles.group}>
+      <button type="button" className={styles.groupHeader} onClick={() => setOpen(!expanded)} aria-expanded={expanded}>
+        <Layers size={14} />
+        执行了 {tools.length} 个操作
+        <span className={styles.groupDots}>
+          {tools.slice(0, 12).map((t) => (
+            <StatusDot key={t.id} status={t.status} />
+          ))}
+        </span>
+        <ChevronRight size={14} className={clsx(styles.chevron, expanded && styles.chevronOpen)} />
+      </button>
+      {expanded && (
+        <div className={styles.groupBody}>
+          {tools.map((tool) => (
+            <ToolCard key={tool.id} item={tool} />
+          ))}
+        </div>
+      )}
+    </div>
+  )
+}
+
+const Item = memo(function Item({ item, canRegenerate, onRegenerate }: { item: TimelineItem; canRegenerate: boolean; onRegenerate: () => void }) {
   switch (item.kind) {
     case 'user':
       return (
@@ -53,7 +123,7 @@ const Item = memo(function Item({ item }: { item: TimelineItem }) {
         </div>
       )
     case 'assistant':
-      return <Assistant item={item} />
+      return <Assistant item={item} canRegenerate={canRegenerate} onRegenerate={onRegenerate} />
     case 'tool':
       return <ToolCard item={item} />
     case 'notice':
@@ -61,28 +131,59 @@ const Item = memo(function Item({ item }: { item: TimelineItem }) {
     case 'turn_end':
       return (
         <div className={clsx(styles.turnEnd, item.reason !== 'completed' && styles.turnEndWarn)}>
-          {item.reason !== 'completed' && <span>{REASONS[item.reason] ?? item.reason}{item.error ? `：${item.error}` : ''} · </span>}
-          输入 {item.usage.inputTokens + item.usage.cacheReadTokens} tokens（缓存命中 {Math.round(cacheHitRate(item.usage) * 100)}%）· 输出 {item.usage.outputTokens}
+          {item.reason !== 'completed' && (
+            <span>
+              {REASONS[item.reason] ?? item.reason}
+              {item.error ? `：${item.error}` : ''} ·{' '}
+            </span>
+          )}
+          输入 {item.usage.inputTokens + item.usage.cacheReadTokens} tokens · 缓存命中 {Math.round(cacheHitRate(item.usage) * 100)}% · 输出 {item.usage.outputTokens}
         </div>
       )
   }
 })
 
-function Assistant({ item }: { item: Extract<TimelineItem, { kind: 'assistant' }> }) {
+function Assistant({ item, canRegenerate, onRegenerate }: { item: Extract<TimelineItem, { kind: 'assistant' }>; canRegenerate: boolean; onRegenerate: () => void }) {
   const [showThinking, setShowThinking] = useState(false)
+  const [copied, setCopied] = useState(false)
   const thinkingOnly = item.streaming && !item.text
+  const seconds = item.thinkingMs !== undefined && item.thinkingMs >= 1000 ? Math.round(item.thinkingMs / 1000) : undefined
+  const copy = () =>
+    void navigator.clipboard.writeText(item.text).then(() => {
+      setCopied(true)
+      setTimeout(() => setCopied(false), 1500)
+    })
   return (
     <div className={styles.assistant}>
+      <div className={styles.assistantHead}>
+        <span className={styles.avatar}>
+          <Sparkles size={12} />
+        </span>
+        OpenHarness
+      </div>
       {item.thinking && (
         <div className={styles.thinking}>
           <button type="button" className={styles.thinkingToggle} onClick={() => setShowThinking(!showThinking)}>
-            {thinkingOnly ? <span className={styles.pulse}>思考中…</span> : '思考过程'}
-            <span className={clsx(styles.chevron, (showThinking || thinkingOnly) && styles.chevronOpen)}>›</span>
+            <Brain size={13} />
+            {thinkingOnly ? <span className={styles.pulse}>思考中…</span> : seconds ? `思考了 ${seconds} 秒` : '思考过程'}
+            <ChevronRight size={13} className={clsx(styles.chevron, (showThinking || thinkingOnly) && styles.chevronOpen)} />
           </button>
           {(showThinking || thinkingOnly) && <div className={styles.thinkingBody}>{item.thinking}</div>}
         </div>
       )}
       {item.text && <Markdown source={item.text} streaming={item.streaming} />}
+      {item.text && !item.streaming && (
+        <div className={styles.messageActions}>
+          <button type="button" onClick={copy} title="复制">
+            {copied ? <Check size={14} /> : <Copy size={14} />}
+          </button>
+          {canRegenerate && (
+            <button type="button" onClick={onRegenerate} title="重新生成">
+              <RotateCcw size={14} />
+            </button>
+          )}
+        </div>
+      )}
     </div>
   )
 }

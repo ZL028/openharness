@@ -8,6 +8,7 @@ import {
   type PermissionModeName,
   type ServerInfo,
   type SessionOpened,
+  type SessionStatsView,
   type SessionStatus,
   type SessionSummaryView,
   type Timeline,
@@ -34,6 +35,9 @@ interface State {
   currentId: string | undefined
   open: Record<string, OpenSession>
   pending: Record<string, InteractionRequest>
+  stats: Record<string, SessionStatsView>
+  /** Composer text, so other parts of the UI (example cards) can prefill it. */
+  draft: string
   error: string | undefined
 }
 
@@ -48,6 +52,13 @@ interface Actions {
   setPlanMode(active: boolean): Promise<void>
   compact(): Promise<void>
   respond(requestId: string, response: InteractionResponse): Promise<void>
+  rename(sessionId: string, title: string): Promise<void>
+  remove(sessionId: string): Promise<void>
+  loadStats(): Promise<void>
+  /** Sends the latest user message again as a new turn. */
+  regenerate(): Promise<void>
+  newSession(): void
+  setDraft(text: string): void
   dismissError(): void
 }
 
@@ -121,6 +132,8 @@ export const useStore = create<State & Actions>()(
       currentId: undefined,
       open: {},
       pending: {},
+      stats: {},
+      draft: '',
       error: undefined,
 
       start() {
@@ -219,6 +232,61 @@ export const useStore = create<State & Actions>()(
             }),
           )
           .catch(fail)
+      },
+
+      async rename(sessionId, title) {
+        try {
+          const result = await rpc().call('session/rename', { sessionId, title })
+          set((s) => {
+            const session = s.open[sessionId]
+            if (session) session.title = result.title
+          })
+          await get().refreshSessions()
+        } catch (error) {
+          fail(error)
+        }
+      },
+
+      async remove(sessionId) {
+        try {
+          await rpc().call('session/delete', { sessionId })
+          set((s) => {
+            delete s.open[sessionId]
+            if (s.currentId === sessionId) s.currentId = undefined
+          })
+          if (!get().currentId) history.replaceState(null, '', location.pathname)
+          await get().refreshSessions()
+        } catch (error) {
+          fail(error)
+        }
+      },
+
+      async loadStats() {
+        const id = get().currentId
+        if (!id) return
+        try {
+          const stats = await rpc().call('session/stats', { sessionId: id })
+          set((s) => {
+            s.stats[id] = stats
+          })
+        } catch (error) {
+          fail(error)
+        }
+      },
+
+      async regenerate() {
+        const session = get().currentId ? get().open[get().currentId!] : undefined
+        const last = session?.timeline.items.findLast((item) => item.kind === 'user' && !item.steer)
+        if (last?.kind === 'user') await get().send(last.text)
+      },
+
+      newSession() {
+        set({ currentId: undefined })
+        history.replaceState(null, '', location.pathname)
+      },
+
+      setDraft(text) {
+        set({ draft: text })
       },
 
       dismissError() {

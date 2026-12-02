@@ -15,5 +15,7 @@ export default defineConfig({
     outDir: 'dist',
     emptyOutDir: true,
     chunkSizeWarningLimit: 1500,
+    // Keep light-dark() as is: lowering it ties the theme to prefers-color-scheme and breaks the manual theme switch.
+    cssTarget: ['chrome123', 'edge123', 'firefox120', 'safari17.5'],
   },
 })

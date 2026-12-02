@@ -26,7 +26,7 @@ export type WireEvent =
   | { type: 'assistant_message'; usage: WireUsage }
   | { type: 'tool_call'; id: string; name: string; label: string; input: unknown }
   | { type: 'tool_output'; id: string; text: string }
-  | { type: 'tool_result'; id: string; name: string; text: string; isError: boolean; durationMs: number }
+  | { type: 'tool_result'; id: string; name: string; text: string; isError: boolean; durationMs: number; images?: string[] }
   | { type: 'step_retry'; attempt: number; error: string }
   | { type: 'plan_mode'; active: boolean }
   | { type: 'compaction_start'; tokensBefore: number }
@@ -72,6 +72,20 @@ export interface SessionOpened {
   /** The session's history as events; fold them with `applyEvent` exactly like live ones. */
   snapshot: WireEvent[]
   pending: InteractionRequest[]
+}
+
+export interface SessionStatsView {
+  turns: number
+  steps: number
+  usage: WireUsage
+  cacheHitRate: number
+  costUsd: number
+  costWithoutCacheUsd: number
+  toolCalls: number
+  toolErrors: number
+  byTool: Array<{ name: string; calls: number; errors: number; avgMs: number }>
+  approvals: { allowed: number; rejected: number }
+  compactions: number
 }
 
 export interface McpServerView {
