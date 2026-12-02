@@ -1,10 +1,11 @@
 import clsx from 'clsx'
-import { Menu, PanelLeftOpen, PanelRightClose, PanelRightOpen } from 'lucide-react'
+import { Code2, Menu, PanelLeftOpen, PanelRightClose, PanelRightOpen, Sparkles } from 'lucide-react'
 import { LayoutGroup, motion } from 'motion/react'
 import { useEffect, useRef, useState } from 'react'
 import styles from './App.module.css'
 import { Composer } from './components/Composer.tsx'
 import { ActionSheet } from './components/InteractionCard.tsx'
+import { MemoryToast } from './components/MemoryToast.tsx'
 import { SettingsDialog } from './components/SettingsDialog.tsx'
 import { useAttention } from './components/PendingBar.tsx'
 import { SidePanel, type PanelTab } from './components/SidePanel.tsx'
@@ -86,16 +87,33 @@ export function App() {
       </main>
       {session && panelOpen && <SidePanel tab={tab} onTab={setTab} />}
       <SettingsDialog />
+      <MemoryToast />
     </div>
   )
 }
 
+const PROFILES = [
+  { value: 'assistant', label: '助手', icon: Sparkles, title: '今天有什么可以帮你？', hint: '出行、酒店、地点、资料、日程' },
+  { value: 'engineering', label: '工程', icon: Code2, title: '我们今天做些什么？', hint: '编码、调试、项目与自动化' },
+] as const
+
 function Home({ onOpenStats }: { onOpenStats: () => void }) {
+  const profile = useStore((s) => s.nextSession.profile)
+  const setNextSession = useStore((s) => s.setNextSession)
+  const current = PROFILES.find((p) => p.value === profile) ?? PROFILES[0]
   return (
     <div className={styles.home}>
-      <motion.h1 className={styles.homeTitle} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.4, ease: [0.2, 0.8, 0.2, 1] }}>
-        我们今天做些什么？
+      <div className={styles.profileSwitch} role="radiogroup" aria-label="模式">
+        {PROFILES.map(({ value, label, icon: Icon }) => (
+          <button type="button" key={value} role="radio" aria-checked={profile === value} className={clsx(styles.profileOption, profile === value && styles.profileOptionOn)} onClick={() => setNextSession({ profile: value })}>
+            <Icon size={14} /> {label}
+          </button>
+        ))}
+      </div>
+      <motion.h1 key={current.value} className={styles.homeTitle} initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.35, ease: [0.2, 0.8, 0.2, 1] }}>
+        {current.title}
       </motion.h1>
+      <p className={styles.homeHint}>{current.hint}</p>
       <motion.div layoutId="composer" transition={COMPOSER_SPRING} className={styles.homeComposer}>
         <Composer home onOpenStats={onOpenStats} />
       </motion.div>

@@ -1,6 +1,6 @@
 import type { PermissionModeName } from '@openharness/protocol'
 import clsx from 'clsx'
-import { ArrowUp, Check, Eye, FilePen, ListTodo, Plus, ShieldAlert, Square, X } from 'lucide-react'
+import { ArrowUp, Check, Eye, EyeOff, FilePen, ListTodo, Plus, ShieldAlert, Square, X } from 'lucide-react'
 import { DropdownMenu } from 'radix-ui'
 import { useEffect, useRef, useState } from 'react'
 import { useCurrentSession, useStore } from '../store.ts'
@@ -39,6 +39,8 @@ export function Composer({ onOpenStats, home = false }: { onOpenStats: () => voi
 
   const running = session?.timeline.running ?? false
   const planMode = session ? session.status.planMode : next.plan
+  const profile = session?.profile ?? next.profile
+  const incognito = session ? session.incognito : next.incognito
   const mode = session ? session.status.mode : next.mode
   const cwd = session?.cwd ?? next.cwd ?? info?.defaultCwd ?? ''
   const disabled = connection !== 'open'
@@ -176,10 +178,27 @@ export function Composer({ onOpenStats, home = false }: { onOpenStats: () => voi
                   <Check size={14} />
                 </DropdownMenu.ItemIndicator>
               </DropdownMenu.CheckboxItem>
+              {!session && (
+                <DropdownMenu.CheckboxItem className="menuItem" checked={next.incognito} onCheckedChange={(v) => setNextSession({ incognito: v === true })}>
+                  <EyeOff size={15} />
+                  <span className={styles.menuText}>
+                    无痕对话
+                    <small>不使用、也不写入长期记忆</small>
+                  </span>
+                  <DropdownMenu.ItemIndicator className="menuHint">
+                    <Check size={14} />
+                  </DropdownMenu.ItemIndicator>
+                </DropdownMenu.CheckboxItem>
+              )}
             </DropdownMenu.Content>
           </DropdownMenu.Portal>
         </DropdownMenu.Root>
-        <WorkspacePicker value={cwd} locked={session !== undefined} />
+        {profile === 'engineering' && <WorkspacePicker value={cwd} locked={session !== undefined} />}
+        {incognito && (
+          <span className={clsx(styles.chip, styles.chipStatic)} title="本对话不写入长期记忆">
+            <EyeOff size={13} /> 无痕
+          </span>
+        )}
         {planMode && (
           <button type="button" className={clsx(styles.chip, styles.chipPlan)} onClick={() => changePlan(false)} title="退出计划模式">
             <ListTodo size={13} /> 计划 <X size={12} />

@@ -3,6 +3,7 @@ import clsx from 'clsx'
 import {
   AppWindow,
   Bot,
+  Brain,
   Braces,
   Camera,
   ChevronRight,
@@ -100,6 +101,9 @@ export function describe(item: ToolItem): Description {
   if (name === 'ask_user_question') return { icon: MessageCircleQuestion, verb: '提问', target: '' }
   if (name === 'exit_plan_mode') return { icon: ListChecks, verb: '提交计划', target: '' }
   if (name === 'update_goal') return { icon: Flag, verb: '更新目标', target: str(input.status) }
+  if (name === 'memory_save') return { icon: Brain, verb: '记住', target: str(input.content) }
+  if (name === 'memory_search') return { icon: Brain, verb: '回忆', target: str(input.query) }
+  if (name === 'memory_forget') return { icon: Brain, verb: '忘记', target: `#${String(input.id ?? '')}` }
   if (name === 'subagent') return { icon: Bot, verb: str(input.type) === 'general' ? '子智能体' : '调研', target: firstLine(str(input.description) || str(input.prompt)) }
   if (name === 'run_code') return { icon: Braces, verb: '运行程序', target: item.children?.length ? `${item.children.length} 次工具调用` : '' }
   if (name.startsWith('job_')) return { icon: SquareTerminal, verb: name === 'job_kill' ? '停止后台任务' : name === 'job_list' ? '后台任务列表' : '读取后台输出', target: str(input.id) }

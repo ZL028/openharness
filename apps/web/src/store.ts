@@ -11,7 +11,10 @@ import {
   type PermissionModeName,
   type ServerInfo,
   type SessionOpened,
+  type MemoryView,
   type ModelInfoView,
+  type ProfileName,
+  type SessionHitView,
   type ModelSelectionView,
   type ProtocolName,
   type ProviderView,
@@ -31,6 +34,8 @@ export interface OpenSession {
   id: string
   cwd: string
   title: string
+  profile: ProfileName
+  incognito: boolean
   timeline: Timeline
   status: SessionStatus
 }
@@ -49,7 +54,11 @@ interface State {
   outdated: boolean
   settings: AppSettingsView | undefined
   /** Settings for the next new session, chosen in the composer before the first message. */
-  nextSession: { cwd: string | undefined; mode: PermissionModeName; plan: boolean; model?: ModelSelectionView }
+  nextSession: { cwd: string | undefined; mode: PermissionModeName; plan: boolean; model?: ModelSelectionView; profile: ProfileName; incognito: boolean }
+  memories: MemoryView[]
+  /** Memories just extracted after a turn, for the 'remembered' notice. */
+  savedNotice: { sessionId: string; memories: MemoryView[] } | undefined
+  searchHits: SessionHitView[]
   providers: ProviderView[]
   modelLists: Record<string, { models: ModelInfoView[]; loading: boolean; error?: string }>
   error: string | undefined
@@ -59,7 +68,7 @@ interface Actions {
   start(): void
   refreshSessions(): Promise<void>
   select(sessionId: string): Promise<void>
-  create(params: { cwd?: string; mode?: PermissionModeName; plan?: boolean; model?: ModelSelectionView }): Promise<void>
+  create(params: { cwd?: string; mode?: PermissionModeName; plan?: boolean; model?: ModelSelectionView; profile?: ProfileName; incognito?: boolean }): Promise<void>
   loadProviders(): Promise<void>
   fetchModels(provider: string, refresh?: boolean): Promise<void>
   saveKey(provider: string, apiKey: string | null, baseURL?: string | null): Promise<void>
@@ -85,6 +94,14 @@ interface Actions {
   setDraft(text: string): void
   updateSettings(patch: Partial<AppSettingsView>): Promise<void>
   setNextSession(patch: Partial<State['nextSession']>): void
+  loadMemories(query?: string): Promise<void>
+  addMemory(content: string, kind: MemoryView['kind']): Promise<void>
+  updateMemory(id: number, patch: { content?: string; kind?: MemoryView['kind']; pinned?: boolean }): Promise<void>
+  deleteMemory(id: number, undo?: boolean): Promise<void>
+  clearMemories(): Promise<void>
+  exportMemories(): Promise<string>
+  dismissSaved(): void
+  searchSessions(query: string): Promise<void>
   pin(sessionId: string, pinned: boolean): Promise<void>
   dismissError(): void
 }
@@ -110,7 +127,7 @@ export const useStore = create<State & Actions>()(
         for (const event of opened.snapshot) applyEvent(timeline, event)
         timeline.running = opened.status.running
         timeline.planMode = opened.status.planMode
-        s.open[opened.sessionId] = { id: opened.sessionId, cwd: opened.cwd, title: opened.title, timeline, status: opened.status }
+        s.open[opened.sessionId] = { id: opened.sessionId, cwd: opened.cwd, title: opened.title, profile: opened.profile ?? 'engineering', incognito: !!opened.incognito, timeline, status: opened.status }
         for (const request of opened.pending) s.pending[request.requestId] = request
         s.currentId = opened.sessionId
       })
@@ -148,6 +165,9 @@ export const useStore = create<State & Actions>()(
           })
           break
         }
+        case 'memory/saved':
+          set({ savedNotice: params as Notifications['memory/saved'] })
+          break
         case 'interaction/resolved': {
           const { requestId } = params as Notifications['interaction/resolved']
           set((s) => {
@@ -169,7 +189,10 @@ export const useStore = create<State & Actions>()(
       draft: '',
       outdated: false,
       settings: undefined,
-      nextSession: { cwd: undefined, mode: 'workspace-write', plan: false },
+      nextSession: { cwd: undefined, mode: 'workspace-write', plan: false, profile: (localStorage.getItem('openharness-profile') as ProfileName | null) ?? 'assistant', incognito: false },
+      memories: [],
+      savedNotice: undefined,
+      searchHits: [],
       providers: [],
       modelLists: {},
       error: undefined,
@@ -237,9 +260,12 @@ export const useStore = create<State & Actions>()(
         let id = get().currentId
         try {
           if (!id) {
-            const { cwd, mode, plan, model } = get().nextSession
+            const { cwd, mode, plan, model, profile, incognito } = get().nextSession
             const selection = model ?? get().info?.selection
-            await get().create({ ...(cwd ? { cwd } : {}), mode, plan, ...(selection ? { model: selection } : {}) })
+            await get().create({ ...(cwd && profile === 'engineering' ? { cwd } : {}), mode, plan, profile, ...(incognito ? { incognito } : {}), ...(selection ? { model: selection } : {}) })
+            set((s) => {
+              s.nextSession.incognito = false
+            })
             id = get().currentId
           }
           if (id) await rpc().call('session/send', { sessionId: id, text })
@@ -433,6 +459,55 @@ export const useStore = create<State & Actions>()(
         set((s) => {
           Object.assign(s.nextSession, patch)
         })
+        if (patch.profile) localStorage.setItem('openharness-profile', patch.profile)
+      },
+
+      async loadMemories(query) {
+        try {
+          set({ memories: await rpc().call('memory/list', query ? { query } : {}) })
+        } catch (error) {
+          fail(error)
+        }
+      },
+
+      async addMemory(content, kind) {
+        await rpc().call('memory/add', { content, kind })
+        await get().loadMemories()
+      },
+
+      async updateMemory(id, patch) {
+        await rpc().call('memory/update', { id, ...patch })
+        await get().loadMemories()
+      },
+
+      async deleteMemory(id, undo) {
+        await rpc().call('memory/delete', { id, ...(undo ? { undo } : {}) })
+        set((s) => {
+          s.memories = s.memories.filter((m) => m.id !== id)
+          if (s.savedNotice) s.savedNotice.memories = s.savedNotice.memories.filter((m) => m.id !== id)
+        })
+      },
+
+      async clearMemories() {
+        await rpc().call('memory/clear', {})
+        set({ memories: [] })
+      },
+
+      async exportMemories() {
+        return (await rpc().call('memory/export', {})).markdown
+      },
+
+      dismissSaved() {
+        set({ savedNotice: undefined })
+      },
+
+      async searchSessions(query) {
+        if (query.trim().length < 2) return set({ searchHits: [] })
+        try {
+          set({ searchHits: await rpc().call('search/sessions', { query }) })
+        } catch {
+          set({ searchHits: [] })
+        }
       },
 
       async pin(sessionId, pinned) {

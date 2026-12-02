@@ -1,6 +1,6 @@
-import type { EffortName, ModelInfoView, ProtocolName } from '@openharness/protocol'
+import type { EffortName, MemoryView, ModelInfoView, ProtocolName } from '@openharness/protocol'
 import clsx from 'clsx'
-import { Bell, ExternalLink, KeyRound, Monitor, Moon, Palette, Plus, ShieldAlert, Sun, Trash2, X } from 'lucide-react'
+import { Bell, Brain, Download, ExternalLink, KeyRound, Monitor, Moon, Palette, Pin, PinOff, Plus, ShieldAlert, Sun, Trash2, X } from 'lucide-react'
 import { Dialog } from 'radix-ui'
 import { useEffect, useState } from 'react'
 import { create } from 'zustand'
@@ -8,7 +8,7 @@ import { useSettings, type FontSize, type ThemePreference } from '../settings.ts
 import { useStore } from '../store.ts'
 import styles from '../App.module.css'
 
-type Tab = 'appearance' | 'models' | 'permissions'
+type Tab = 'appearance' | 'models' | 'memory' | 'permissions'
 
 const useDialog = create<{ open: boolean; tab: Tab; provider: string | undefined }>(() => ({ open: false, tab: 'appearance', provider: undefined }))
 
@@ -19,6 +19,7 @@ export function openSettings(tab: Tab = 'appearance', provider?: string): void {
 const TABS: Array<[Tab, string, typeof Palette]> = [
   ['appearance', '外观', Palette],
   ['models', '模型与密钥', KeyRound],
+  ['memory', '记忆', Brain],
   ['permissions', '权限', ShieldAlert],
 ]
 
@@ -45,6 +46,7 @@ export function SettingsDialog() {
             </Dialog.Close>
             {tab === 'appearance' && <Appearance />}
             {tab === 'models' && <Models />}
+            {tab === 'memory' && <MemoryPage />}
             {tab === 'permissions' && <Permissions />}
           </div>
         </Dialog.Content>
@@ -123,6 +125,130 @@ function Appearance() {
         </div>
       </Group>
     </>
+  )
+}
+
+const KINDS: Array<[MemoryView['kind'], string]> = [
+  ['profile', '关于我'],
+  ['fact', '事实与笔记'],
+  ['project', '项目'],
+]
+
+function MemoryPage() {
+  const settings = useStore((s) => s.settings)
+  const memories = useStore((s) => s.memories)
+  const { updateSettings, loadMemories, addMemory, clearMemories, exportMemories } = useStore.getState()
+  const [query, setQuery] = useState('')
+  const [draft, setDraft] = useState('')
+  const [kind, setKind] = useState<MemoryView['kind']>('profile')
+  const [confirmClear, setConfirmClear] = useState(false)
+
+  useEffect(() => {
+    const timer = setTimeout(() => void loadMemories(query.trim() || undefined), 200)
+    return () => clearTimeout(timer)
+  }, [query, loadMemories])
+
+  const download = async () => {
+    const markdown = await exportMemories()
+    const url = URL.createObjectURL(new Blob([markdown], { type: 'text/markdown;charset=utf-8' }))
+    const a = document.createElement('a')
+    a.href = url
+    a.download = 'openharness-memory.md'
+    a.click()
+    URL.revokeObjectURL(url)
+  }
+
+  return (
+    <>
+      <h3 className={styles.pageTitle}>记忆</h3>
+      <Group hint="记忆只保存在本机 ~/.openharness/memory.db。每轮对话后会自动记下值得长期保留的信息，界面会提示“已记住”，可以撤销。密码、密钥、证件号等不会被记录。">
+        <div className={styles.cardRow}>
+          <span className={styles.rowLabel}>
+            长期记忆
+            <small>关闭后不再自动记忆，也不会在对话中使用记忆</small>
+          </span>
+          <Switch on={settings?.memoryEnabled ?? true} onChange={(on) => void updateSettings({ memoryEnabled: on })} label="长期记忆" />
+        </div>
+      </Group>
+      <Group title="添加">
+        <form
+          className={styles.cardRow}
+          onSubmit={(e) => {
+            e.preventDefault()
+            if (draft.trim()) void addMemory(draft.trim(), kind).then(() => setDraft(''))
+          }}
+        >
+          <select className={styles.inlineSelect} value={kind} onChange={(e) => setKind(e.target.value as MemoryView['kind'])}>
+            {KINDS.map(([value, label]) => (
+              <option key={value} value={value}>
+                {label}
+              </option>
+            ))}
+          </select>
+          <input className={styles.inlineInput} value={draft} onChange={(e) => setDraft(e.target.value)} placeholder="例如：出差订酒店要含早餐、靠近地铁" />
+          <button type="submit" className={styles.secondaryButton} disabled={!draft.trim()}>
+            添加
+          </button>
+        </form>
+      </Group>
+      <div className={styles.memoryToolbar}>
+        <input className={styles.inlineInput} value={query} onChange={(e) => setQuery(e.target.value)} placeholder="搜索记忆" />
+        <button type="button" className={styles.secondaryButton} onClick={() => void download()}>
+          <Download size={13} /> 导出
+        </button>
+        <button
+          type="button"
+          className={confirmClear ? styles.dangerButton : styles.secondaryButton}
+          onClick={() => (confirmClear ? void clearMemories().then(() => setConfirmClear(false)) : setConfirmClear(true))}
+          onBlur={() => setConfirmClear(false)}
+        >
+          {confirmClear ? '确认清空全部' : '清空'}
+        </button>
+      </div>
+      {memories.length === 0 && <p className={styles.groupHint}>{query ? '没有匹配的记忆' : '还没有记忆。和助手聊聊你的偏好，它会自动记下来。'}</p>}
+      {KINDS.map(([value, label]) => {
+        const items = memories.filter((m) => m.kind === value)
+        if (!items.length) return null
+        return (
+          <Group key={value} title={label}>
+            {items.map((m) => (
+              <MemoryRow key={m.id} memory={m} />
+            ))}
+          </Group>
+        )
+      })}
+    </>
+  )
+}
+
+function MemoryRow({ memory }: { memory: MemoryView }) {
+  const { updateMemory, deleteMemory } = useStore.getState()
+  const [editing, setEditing] = useState(false)
+  const [text, setText] = useState(memory.content)
+  const save = () => {
+    setEditing(false)
+    if (text.trim() && text.trim() !== memory.content) void updateMemory(memory.id, { content: text.trim() })
+  }
+  return (
+    <div className={styles.memoryRow}>
+      {editing ? (
+        <input className={styles.inlineInput} autoFocus value={text} onChange={(e) => setText(e.target.value)} onBlur={save} onKeyDown={(e) => e.key === 'Enter' && save()} />
+      ) : (
+        <button type="button" className={styles.memoryText} onClick={() => setEditing(true)} title="点击编辑">
+          {memory.content}
+          <small>
+            {memory.origin === 'auto' ? '自动记录' : memory.origin === 'model' ? '助手记录' : '手动添加'} · {new Date(memory.updatedAt).toLocaleDateString('zh-CN')}
+            {memory.project ? ` · ${memory.project}` : ''}
+          </small>
+        </button>
+      )}
+      <button type="button" className={styles.iconButton} title={memory.pinned ? '取消置顶' : '置顶（每次对话都会带上）'} onClick={() => void updateMemory(memory.id, { pinned: !memory.pinned })}>
+        {memory.pinned ? <PinOff size={14} /> : <Pin size={14} />}
+      </button>
+      <button type="button" className={styles.iconButton} title="删除" onClick={() => void deleteMemory(memory.id, true)}>
+        <Trash2 size={14} />
+      </button>
+    </div>
   )
 }
 

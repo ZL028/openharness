@@ -9,6 +9,7 @@ OpenHarness is a TypeScript pnpm monorepo (Node 24+). Packages export their `src
 - `packages/tools` — built-in tools (shell, read, write, edit, glob, grep, todo_write, ask_user_question)
 - `packages/mcp` — MCP config (`~/.openharness/mcp.json`, `<cwd>/.openharness/mcp.json`), `McpManager`, MCP tools as agent tools
 - `packages/desktop` — Windows desktop tools (`desktop_*`) over a JSON-line PowerShell 5.1 helper (`helper/desktop-helper.ps1`: UI Automation, SendInput, GDI screenshots); tests are read-only and must never click or type
+- `packages/memory` — long-term memory in `~/.openharness/memory.db` (node:sqlite, FTS5 trigram): `MemoryStore`, memory tools, `extractMemories` / `recallNote`. Recalled memory is appended as a system note, never in the system prompt; never store secrets
 - `packages/protocol` — environment-neutral wire protocol (JSON-RPC methods/notifications, `WireEvent`, interactions) and the `applyEvent` timeline reducer shared by server and browser
 - `apps/cli` — `openharness` CLI (`pnpm oh <command>`); `src/web/` is the web server (`server.ts` HTTP + WS + auth, `hub.ts` live sessions and interactions, `wire.ts` event mapping); `apps/cli/test` holds replay and web-server tests
 - `apps/app` — Electron shell (`main.mjs`) that spawns `openharness web --port 0` with the system Node and loads its tokenised URL; `pnpm desktop`. If launched from an Electron-based terminal, unset `ELECTRON_RUN_AS_NODE` first

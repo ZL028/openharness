@@ -1,6 +1,6 @@
 import type { SessionSummaryView } from '@openharness/protocol'
 import clsx from 'clsx'
-import { Ellipsis, PanelLeftClose, Pencil, Pin, PinOff, Search, Settings2, SquarePen, Trash2 } from 'lucide-react'
+import { Ellipsis, PanelLeftClose, Pencil, Pin, PinOff, Search, Settings2, Sparkles, SquarePen, Trash2 } from 'lucide-react'
 import { AlertDialog, DropdownMenu } from 'radix-ui'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useSettings } from '../settings.ts'
@@ -26,6 +26,12 @@ export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
   const newSession = useStore((s) => s.newSession)
   const toggleSidebar = useSettings((s) => s.toggleSidebar)
   const [query, setQuery] = useState('')
+  const hits = useStore((s) => s.searchHits)
+  const searchSessions = useStore((s) => s.searchSessions)
+  useEffect(() => {
+    const timer = setTimeout(() => void searchSessions(query), 250)
+    return () => clearTimeout(timer)
+  }, [query, searchSessions])
 
   const groups = useMemo(() => {
     const q = query.trim().toLowerCase()
@@ -69,7 +75,26 @@ export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
         <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="搜索" />
       </label>
       <div className={styles.sessionList}>
-        {groups.length === 0 && <div className={styles.empty}>{query ? '没有匹配的对话' : '还没有对话'}</div>}
+        {groups.length === 0 && hits.length === 0 && <div className={styles.empty}>{query ? '没有匹配的对话' : '还没有对话'}</div>}
+        {query.trim().length >= 2 && hits.length > 0 && (
+          <section>
+            <div className={styles.groupLabel}>内容匹配</div>
+            {hits.map((hit) => (
+              <button
+                type="button"
+                key={hit.sessionId}
+                className={clsx(styles.hitItem, hit.sessionId === currentId && styles.sessionActive)}
+                onClick={() => {
+                  void select(hit.sessionId)
+                  onNavigate?.()
+                }}
+              >
+                <span className={styles.hitTitle}>{hit.title || '新对话'}</span>
+                <span className={styles.hitSnippet}>{hit.snippet.replace(/[[\]]/g, '')}</span>
+              </button>
+            ))}
+          </section>
+        )}
         {groups.map(([label, items]) => (
           <section key={label}>
             <div className={styles.groupLabel}>{label}</div>
@@ -169,7 +194,7 @@ function SessionItem({ session, active, onSelect }: { session: SessionSummaryVie
       onMouseEnter={() => setHover(true)}
       onMouseLeave={() => setHover(false)}
     >
-      {session.running && <span className={styles.runningDot} title="执行中" />}
+      {session.running ? <span className={styles.runningDot} title="执行中" /> : session.profile === 'assistant' ? <Sparkles size={12} className={styles.profileMark} /> : null}
       <MarqueeTitle text={label} active={hover} />
       <DropdownMenu.Root open={menuOpen} onOpenChange={setMenuOpen}>
         <DropdownMenu.Trigger asChild>
