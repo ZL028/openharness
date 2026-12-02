@@ -92,6 +92,14 @@ export function memoryStore(): MemoryStore {
   return store
 }
 
+/** Current local date and time, so relative dates (tomorrow, this weekend) are resolved correctly. */
+export function nowNote(date = new Date()): string {
+  const zone = Intl.DateTimeFormat().resolvedOptions().timeZone
+  const offset = -date.getTimezoneOffset() / 60
+  const local = date.toLocaleString('zh-CN', { year: 'numeric', month: '2-digit', day: '2-digit', weekday: 'long', hour: '2-digit', minute: '2-digit', hour12: false })
+  return `Current local time: ${local} (${zone}, UTC${offset >= 0 ? '+' : ''}${offset}). Resolve relative dates like today/tomorrow/this weekend from this.`
+}
+
 /** The assistant's private working folder (assistant-mode sessions are not tied to a project). */
 export function assistantHome(): string {
   const dir = join(harnessHome(), 'assistant')
@@ -185,7 +193,10 @@ export async function createRuntime(options: RuntimeOptions): Promise<Runtime> {
     permissions,
     spillDir: join(harnessHome(), 'spill', session.id),
     compaction: { autoThresholdTokens: compactAt(selection) },
-    ...(memory ? { recall: ({ text, first }: { text: string; first: boolean }) => (readSettings().memoryEnabled ? recallNote(memory, { text, project, first, shown: shownMemories }) : undefined) } : {}),
+    recall: ({ text, first }: { text: string; first: boolean }) => {
+      const recalled = memory && readSettings().memoryEnabled ? recallNote(memory, { text, project, first, shown: shownMemories }) : undefined
+      return [nowNote(), recalled].filter(Boolean).join('\n\n')
+    },
     ...(options.interaction ? { interaction: options.interaction } : {}),
     ...(options.onEvent ? { onEvent: options.onEvent } : {}),
   })
