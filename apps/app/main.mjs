@@ -6,7 +6,7 @@ import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
 import { homedir, release } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { app, BrowserWindow, dialog, ipcMain, Menu, shell } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, shell } from 'electron'
 
 const here = dirname(fileURLToPath(import.meta.url))
 const root = join(here, '..', '..')
@@ -85,6 +85,11 @@ function startServer() {
 
 // Windows 11 22H2+ (build 22621) supports the acrylic backdrop material.
 const acrylic = process.platform === 'win32' && Number(release().split('.')[2] ?? 0) >= 22621
+
+ipcMain.on('oh:theme', (event, theme) => {
+  if (!origin || new URL(event.senderFrame?.url ?? 'about:blank').origin !== origin) return
+  if (theme === 'system' || theme === 'light' || theme === 'dark') nativeTheme.themeSource = theme
+})
 
 ipcMain.handle('oh:pick-folder', async (event, defaultPath) => {
   // Only the local app page may ask for the picker.

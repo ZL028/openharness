@@ -112,9 +112,11 @@ html.acrylic body::before {
   display: none;
 }
 
+/* Acrylic is already blurred and tinted by the OS; keep enough tint of our own for contrast. */
 html.acrylic {
-  --canvas: light-dark(rgb(255 255 255 / 84%), rgb(24 24 26 / 84%));
-  --glass: light-dark(rgb(255 255 255 / 36%), rgb(40 40 43 / 34%));
+  --canvas: light-dark(rgb(255 255 255 / 86%), rgb(24 24 26 / 88%));
+  --glass: light-dark(rgb(250 250 252 / 62%), rgb(32 32 35 / 70%));
+  --glass-sheen: light-dark(rgb(255 255 255 / 35%), rgb(255 255 255 / 3%));
 }
 
 button,

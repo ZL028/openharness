@@ -54,4 +54,6 @@ export function apply(): void {
   const root = document.documentElement
   root.style.colorScheme = theme === 'system' ? 'light dark' : theme
   root.style.setProperty('--font-size', FONT_PX[fontSize])
+  // Desktop app: the Windows acrylic follows the OS theme unless told otherwise.
+  ;(window as unknown as { openharnessDesktop?: { setTheme?: (t: ThemePreference) => void } }).openharnessDesktop?.setTheme?.(theme)
 }
