@@ -1,14 +1,14 @@
-import type { EffortName, MemoryView, ModelInfoView, ProtocolName } from '@openharness/protocol'
+import type { EffortName, MemoryView, ModelInfoView, ProtocolName, SkillView } from '@openharness/protocol'
 import clsx from 'clsx'
-import { Bell, Brain, Download, ExternalLink, KeyRound, Monitor, Moon, Palette, Pin, PinOff, Plus, ShieldAlert, Sparkles, Sun, Trash2, X } from 'lucide-react'
+import { Bell, BookOpen, Brain, Download, ExternalLink, KeyRound, Monitor, Moon, Palette, Pencil, Pin, PinOff, Plus, ShieldAlert, Sparkles, Sun, Trash2, X } from 'lucide-react'
 import { Dialog } from 'radix-ui'
 import { useEffect, useState } from 'react'
 import { create } from 'zustand'
 import { useSettings, type FontSize, type ThemePreference } from '../settings.ts'
-import { searchConfig, useStore } from '../store.ts'
+import { rpc, searchConfig, useStore } from '../store.ts'
 import styles from '../App.module.css'
 
-type Tab = 'appearance' | 'models' | 'assistant' | 'memory' | 'permissions'
+type Tab = 'appearance' | 'models' | 'assistant' | 'skills' | 'memory' | 'permissions'
 
 const useDialog = create<{ open: boolean; tab: Tab; provider: string | undefined }>(() => ({ open: false, tab: 'appearance', provider: undefined }))
 
@@ -20,6 +20,7 @@ const TABS: Array<[Tab, string, typeof Palette]> = [
   ['appearance', '外观', Palette],
   ['models', '模型与密钥', KeyRound],
   ['assistant', '助手', Sparkles],
+  ['skills', '技能', BookOpen],
   ['memory', '记忆', Brain],
   ['permissions', '权限', ShieldAlert],
 ]
@@ -48,6 +49,7 @@ export function SettingsDialog() {
             {tab === 'appearance' && <Appearance />}
             {tab === 'models' && <Models />}
             {tab === 'assistant' && <AssistantPage />}
+            {tab === 'skills' && <SkillsPage />}
             {tab === 'memory' && <MemoryPage />}
             {tab === 'permissions' && <Permissions />}
           </div>
@@ -192,6 +194,84 @@ const KINDS: Array<[MemoryView['kind'], string]> = [
   ['fact', '事实与笔记'],
   ['project', '项目'],
 ]
+
+function SkillsPage() {
+  const [skills, setSkills] = useState<SkillView[]>([])
+  const [open, setOpen] = useState<string>()
+  const [draft, setDraft] = useState<{ name: string; title: string; body: string }>()
+  const [error, setError] = useState<string>()
+  const load = () => void rpc('skills/list', {}).then(setSkills).catch(() => undefined)
+  useEffect(load, [])
+  const save = () => {
+    if (!draft) return
+    void rpc('skills/save', draft)
+      .then(() => {
+        setDraft(undefined)
+        setError(undefined)
+        load()
+      })
+      .catch((e: unknown) => setError(e instanceof Error ? e.message : String(e)))
+  }
+  const remove = (name: string) => void rpc('skills/delete', { name }).then(load)
+  const learned = skills.filter((s) => !s.builtin)
+  const builtin = skills.filter((s) => s.builtin)
+  const row = (s: SkillView) => (
+    <div key={s.name} className={styles.skillRow}>
+      <button type="button" className={styles.memoryText} onClick={() => setOpen(open === s.name ? undefined : s.name)}>
+        {s.title}
+        <small>
+          {s.name}
+          {s.updatedAt ? ` · ${new Date(s.updatedAt).toLocaleDateString('zh-CN')}` : ' · 内置'}
+        </small>
+      </button>
+      <button type="button" className={styles.iconButton} title="编辑" onClick={() => setDraft({ name: s.name, title: s.title, body: s.body })}>
+        <Pencil size={13} />
+      </button>
+      {!s.builtin && (
+        <button type="button" className={styles.iconButton} title="删除" onClick={() => remove(s.name)}>
+          <Trash2 size={13} />
+        </button>
+      )}
+      {open === s.name && <pre className={styles.skillBody}>{s.body}</pre>}
+    </div>
+  )
+  return (
+    <>
+      <h3 className={styles.pageTitle}>技能</h3>
+      <Group hint="助手每完成一类新任务，会把有效的做法（去哪个网站或软件、步骤、要检查什么、踩过的坑）记成一份技能，下次遇到同类任务先照着做。技能存在 ~/.openharness/skills，是普通的 Markdown 文件，可以在这里查看、修改、删除。修改内置清单会另存一份你的版本。">
+        <div className={styles.cardRow}>
+          <span className={styles.rowLabel}>
+            新建技能
+            <small>也可以直接对助手说“把刚才的做法记成技能”</small>
+          </span>
+          <button type="button" className={styles.secondaryButton} onClick={() => setDraft({ name: '', title: '', body: '' })}>
+            <Plus size={13} /> 新建
+          </button>
+        </div>
+      </Group>
+      {draft && (
+        <Group title={skills.some((s) => s.name === draft.name) ? '编辑技能' : '新建技能'}>
+          <div className={styles.skillForm}>
+            <input className={styles.inlineInput} value={draft.title} onChange={(e) => setDraft({ ...draft, title: e.target.value })} placeholder="标题，例如：12306 买火车票" />
+            <input className={styles.inlineInput} value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value.toLowerCase() })} placeholder="英文标识，例如 train-12306" />
+            <textarea className={styles.skillEditor} value={draft.body} onChange={(e) => setDraft({ ...draft, body: e.target.value })} placeholder="适用场景、渠道、步骤、检查项、注意事项（Markdown）" rows={10} />
+            <div className={styles.cardActions}>
+              {error && <span className={styles.formStatus}>{error}</span>}
+              <button type="button" className={styles.secondaryButton} onClick={() => setDraft(undefined)}>
+                取消
+              </button>
+              <button type="button" className={styles.primaryButton} disabled={!draft.name || !draft.title.trim() || !draft.body.trim()} onClick={save}>
+                保存
+              </button>
+            </div>
+          </div>
+        </Group>
+      )}
+      <Group title={`学到的技能（${learned.length}）`}>{learned.length ? learned.map(row) : <p className={styles.groupHint}>还没有。助手完成新类型的任务后会自动记下来。</p>}</Group>
+      <Group title="内置清单">{builtin.map(row)}</Group>
+    </>
+  )
+}
 
 function MemoryPage() {
   const settings = useStore((s) => s.settings)

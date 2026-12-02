@@ -21,7 +21,7 @@ import { builtinTools, detectShell, JobManager } from '@openharness/tools'
 import { harnessHome, type RunConfig } from './config.ts'
 import { ModelRegistry, type ModelSelection } from './models.ts'
 import { readSettings } from './settings.ts'
-import { lifeTools, webTools } from '@openharness/assistant'
+import { lifeTools, SkillLibrary, skillTools, webTools } from '@openharness/assistant'
 import { memoryTools, MemoryStore, recallNote } from '@openharness/memory'
 
 export interface RuntimeOptions {
@@ -157,7 +157,8 @@ export async function createRuntime(options: RuntimeOptions): Promise<Runtime> {
   const builtin = builtinTools(shell, { jobs }).filter((t) => profile === 'engineering' || (t.name !== shell.toolName && !t.name.startsWith('job_')))
   const memoryToolset = memory ? memoryTools(memory, { project, enabled: () => readSettings().memoryEnabled }) : []
   const web = webTools({ searchKey: () => registry.searchKey() })
-  const life = profile === 'assistant' ? lifeTools({ checklistDir: join(harnessHome(), 'skills') }) : []
+  const skillDir = join(harnessHome(), 'skills')
+  const life = profile === 'assistant' ? [...lifeTools({ checklistDir: skillDir }), ...skillTools(new SkillLibrary(skillDir))] : []
   const baseTools: ToolDefinition[] = [...builtin, ...web, ...life, ...memoryToolset, ...(desktop ? desktopTools(desktop) : []), ...mcp.tools()]
   const tools: ToolDefinition[] = [...baseTools, createRunCodeTool(baseTools.map((t) => t.name))]
   const systemPrompt = buildSystemPrompt({

@@ -56,6 +56,10 @@ export interface Methods {
   /** Overrides a model's reasoning levels / fast mode; null restores the defaults. */
   'models/setCapabilities': { params: { provider: string; model: string; capabilities: { efforts?: EffortName[]; canDisable?: boolean; fast?: boolean } | null }; result: ModelInfoView[] }
   /** Web search API (Tavily) key status; the key itself is never returned. */
+  /** Skills: built-in checklists and notes the assistant saved after earlier tasks. */
+  'skills/list': { params: Record<string, never>; result: SkillView[] }
+  'skills/save': { params: { name: string; title: string; body: string }; result: SkillView }
+  'skills/delete': { params: { name: string }; result: { deleted: boolean } }
   'search/getConfig': { params: Record<string, never>; result: { hasKey: boolean; keyHint: string | null } }
   'search/setKey': { params: { apiKey: string | null }; result: { hasKey: boolean; keyHint: string | null } }
   'settings/get': { params: Record<string, never>; result: AppSettingsView }
@@ -130,3 +134,11 @@ export const RpcErrorCode = {
 
 /** WebSocket close code used when the token is missing or wrong. */
 export const UNAUTHORIZED_CLOSE_CODE = 4401
+
+export interface SkillView {
+  name: string
+  title: string
+  body: string
+  builtin: boolean
+  updatedAt: string | null
+}

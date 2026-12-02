@@ -8,6 +8,8 @@ import { WebSocket, WebSocketServer } from 'ws'
 import { z } from 'zod'
 import type { RunConfig } from '../config.ts'
 import { readSettings, writeSettings } from '../settings.ts'
+import { SkillLibrary } from '@openharness/assistant'
+import { harnessHome } from '../config.ts'
 import { listDirs } from './dirs.ts'
 import { HubError, SessionHub } from './hub.ts'
 
@@ -75,6 +77,9 @@ const paramSchemas: { [M in MethodName]: z.ZodType<Methods[M]['params']> } = {
     model: z.string().min(1).max(200),
     capabilities: z.object({ efforts: z.array(z.enum(['low', 'medium', 'high', 'max'])).max(4).optional(), canDisable: z.boolean().optional(), fast: z.boolean().optional() }).strict().nullable(),
   }),
+  'skills/list': z.object({}).strict() as z.ZodType<Record<string, never>>,
+  'skills/save': z.object({ name: z.string().regex(/^[a-z0-9][a-z0-9_-]{0,47}$/), title: z.string().min(1).max(80), body: z.string().min(1).max(8000) }),
+  'skills/delete': z.object({ name: z.string().min(1).max(48) }),
   'search/getConfig': z.object({}).strict() as z.ZodType<Record<string, never>>,
   'search/setKey': z.object({ apiKey: z.string().max(4096).nullable() }),
   'settings/get': z.object({}).strict() as z.ZodType<Record<string, never>>,
@@ -228,6 +233,14 @@ export async function startWebServer(options: WebServerOptions): Promise<WebServ
         return hub.exportMemories()
       case 'search/sessions':
         return hub.searchSessions((params as Methods['search/sessions']['params']).query)
+      case 'skills/list':
+        return skills().list()
+      case 'skills/save': {
+        const p = params as Methods['skills/save']['params']
+        return skills().save(p.name, p.title, p.body)
+      }
+      case 'skills/delete':
+        return { deleted: skills().delete((params as Methods['skills/delete']['params']).name) }
       case 'search/getConfig':
         return { hasKey: !!hub.registry.searchKey(), keyHint: hub.registry.searchKeyHint() }
       case 'search/setKey':
@@ -354,3 +367,5 @@ function serveStatic(root: string, req: IncomingMessage, res: ServerResponse): v
   })
   res.end(req.method === 'HEAD' ? undefined : readFileSync(file))
 }
+
+const skills = () => new SkillLibrary(join(harnessHome(), 'skills'))

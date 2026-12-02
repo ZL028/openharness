@@ -2143,3 +2143,47 @@
     color: var(--text);
   }
 }
+
+.skillRow {
+  display: grid;
+  grid-template-columns: 1fr auto auto;
+  align-items: center;
+  gap: 4px;
+  padding: 6px 12px;
+}
+
+.skillRow + .skillRow {
+  border-top: 1px solid var(--border);
+}
+
+.skillBody {
+  grid-column: 1 / -1;
+  margin: 4px 0 6px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--glass-hover);
+  font: 12px/1.6 var(--font-mono, ui-monospace, monospace);
+  white-space: pre-wrap;
+  max-height: 280px;
+  overflow: auto;
+}
+
+.skillForm {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+}
+
+.skillEditor {
+  width: 100%;
+  resize: vertical;
+  padding: 10px 12px;
+  border: none;
+  border-radius: 10px;
+  background: var(--glass-hover);
+  box-shadow: inset 0 0 0 1px var(--border);
+  color: inherit;
+  font: 12.5px/1.6 var(--font-mono, ui-monospace, monospace);
+  outline: none;
+}

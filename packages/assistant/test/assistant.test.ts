@@ -55,3 +55,23 @@ describe('life tools', () => {
     expect(await run(tools, 'present_options', { options: [{ name: 'A 酒店', price: '¥468/晚' }] })).toContain('A 酒店')
   })
 })
+
+describe('skill library', () => {
+  it('lists built-ins, saves, overrides and deletes user skills', async () => {
+    const { mkdtempSync } = await import('node:fs')
+    const { tmpdir } = await import('node:os')
+    const { join } = await import('node:path')
+    const { SkillLibrary, skillTools } = await import('../src/index.ts')
+    const library = new SkillLibrary(join(mkdtempSync(join(tmpdir(), 'oh-skills-')), 'skills'))
+    expect(library.list().find((s) => s.name === 'hotel')?.builtin).toBe(true)
+    const tools = skillTools(library)
+    expect(await run(tools, 'skill_save', { name: 'train-12306', title: '12306 买火车票', body: '1. 打开 12306 官网\n2. 登录需用户完成' })).toContain('train-12306')
+    expect(await run(tools, 'skill_list', {})).toContain('train-12306: 12306 买火车票')
+    expect(await run(tools, 'skill_load', { name: 'train-12306' })).toContain('打开 12306')
+    library.save('hotel', '我的订酒店清单', '只看华住会')
+    expect(library.get('hotel')).toMatchObject({ builtin: false, title: '我的订酒店清单' })
+    expect(library.delete('hotel')).toBe(true)
+    expect(library.get('hotel')?.builtin).toBe(true)
+    expect(() => library.save('Bad Name', 't', 'b')).toThrow()
+  })
+})
