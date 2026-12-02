@@ -37,9 +37,14 @@ export interface PermissionGateOptions {
   handler?: ApprovalHandler
   /** In full-access mode, also run high-risk commands without asking (an explicit user setting). */
   trustAll?: () => boolean
+  /** Largest amount a single sensitive action may involve; larger ones are denied without asking. */
+  spendLimit?: () => number | null | undefined
 }
 
-type Evaluation = { action: 'allow' } | { action: 'ask'; reason: string; rememberKey: string | null }
+/** Browser / desktop actions whose target looks like paying, ordering, transferring or sending as the user. */
+export const SENSITIVE_ACTION = /支付|付款|付钱|下单|提交订单|确认订单|立即购买|立即预订|确认预订|买入|卖出|委托|转账|汇款|提现|充值|发送|发布|删除账号|注销|修改密码|\b(pay|checkout|place order|buy now|book now|purchase|transfer|withdraw|send|publish|delete account)\b/i
+
+type Evaluation = { action: 'allow' } | { action: 'ask'; reason: string; rememberKey: string | null } | { action: 'deny'; reason: string }
 
 /**
  * Decides whether a tool call may proceed. Fails closed: with no handler, a
@@ -52,6 +57,7 @@ export class PermissionGate {
   readonly #handler: ApprovalHandler | undefined
   readonly #sessionRules = new Set<string>()
   readonly #trustAll: () => boolean
+  readonly #spendLimit: () => number | null | undefined
 
   constructor(options: PermissionGateOptions) {
     this.mode = options.mode
@@ -59,6 +65,7 @@ export class PermissionGate {
     this.#cwd = resolve(options.cwd)
     this.#handler = options.handler
     this.#trustAll = options.trustAll ?? (() => false)
+    this.#spendLimit = options.spendLimit ?? (() => undefined)
   }
 
   evaluate(request: PermissionRequest): Evaluation {
@@ -68,6 +75,14 @@ export class PermissionGate {
       const outside = request.paths.filter((p) => !isInside(this.#cwd, p))
       if (outside.length === 0) return { action: 'allow' }
       return { action: 'ask', reason: `writes outside the workspace: ${outside.join(', ')}`, rememberKey: 'write:outside' }
+    }
+    if (request.kind === 'sensitive') {
+      const limit = this.#spendLimit()
+      if (request.amount != null && limit != null && request.amount > limit) return { action: 'deny', reason: `exceeds the user's spending limit (${request.amount} > ${limit})` }
+      return { action: 'ask', reason: `is a sensitive action (${request.category}): ${request.summary}`, rememberKey: null }
+    }
+    if ((request.kind === 'desktop' || (request.kind === 'mcp' && !request.readOnly)) && SENSITIVE_ACTION.test(request.summary)) {
+      return { action: 'ask', reason: `may pay, order, transfer or send on the user's behalf (${request.summary.slice(0, 160)})`, rememberKey: null }
     }
     if (request.kind === 'desktop') {
       if (this.mode === 'full-access') return { action: 'allow' }
@@ -86,6 +101,7 @@ export class PermissionGate {
   async check(tool: string, callId: string, request: PermissionRequest, signal: AbortSignal): Promise<PermissionVerdict> {
     const evaluation = this.evaluate(request)
     if (evaluation.action === 'allow') return { allowed: true, by: 'policy' }
+    if (evaluation.action === 'deny') return { allowed: false, by: 'policy', message: `Denied: this action ${evaluation.reason}. Tell the user; do not retry, split it into smaller amounts or find a workaround.` }
     if (evaluation.rememberKey && this.#sessionRules.has(evaluation.rememberKey)) return { allowed: true, by: 'session-rule' }
     if (this.policy === 'never') {
       return {

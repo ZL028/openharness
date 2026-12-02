@@ -111,7 +111,7 @@ interface Actions {
 let client: RpcClient | undefined
 
 /** Direct RPC for settings pages that keep their own local state. */
-export function rpc<M extends MethodName>(method: M, params: Methods[M]['params']): Promise<Methods[M]['result']> {
+export function callRpc<M extends MethodName>(method: M, params: Methods[M]['params']): Promise<Methods[M]['result']> {
   if (!client) return Promise.reject(new Error('未连接到服务'))
   return client.call(method, params)
 }

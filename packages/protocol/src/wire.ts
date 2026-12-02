@@ -140,6 +140,7 @@ export interface AppSettingsView {
   fullAccessNoConfirm: boolean
   hiddenWorkspaces: string[]
   memoryEnabled: boolean
+  spendLimit: number | null
 }
 
 export interface ServerInfo {

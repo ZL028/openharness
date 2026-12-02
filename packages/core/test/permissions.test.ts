@@ -77,3 +77,31 @@ describe('RepeatToolGuard', () => {
     expect(fired).toEqual([false, false, true, false, true, false, false, true])
   })
 })
+
+describe('sensitive actions', () => {
+  const sensitive = (amount?: number) => ({ kind: 'sensitive' as const, category: 'payment', summary: '下单 全季酒店 2 晚', ...(amount != null ? { amount } : {}) })
+
+  it('always asks, even in full access with trust-all, and is never remembered', async () => {
+    let asked = 0
+    const handler: ApprovalHandler = async () => {
+      asked++
+      return { decision: 'allow_always' }
+    }
+    const gate = new PermissionGate({ mode: 'full-access', policy: 'ask', cwd: '.', handler, trustAll: () => true })
+    expect(await gate.check('confirm_action', 'c1', sensitive(), signal)).toMatchObject({ allowed: true, by: 'user' })
+    expect(await gate.check('confirm_action', 'c2', sensitive(), signal)).toMatchObject({ allowed: true, by: 'user' })
+    expect(asked).toBe(2)
+  })
+
+  it('denies amounts above the spending limit without asking', async () => {
+    const gate = new PermissionGate({ mode: 'full-access', policy: 'ask', cwd: '.', handler: async () => ({ decision: 'allow_once' }), spendLimit: () => 500 })
+    expect(await gate.check('confirm_action', 'c', sensitive(936), signal)).toMatchObject({ allowed: false, by: 'policy' })
+    expect(await gate.check('confirm_action', 'c', sensitive(300), signal)).toMatchObject({ allowed: true, by: 'user' })
+  })
+
+  it('asks before browser clicks that look like paying, even in full access', () => {
+    const gate = new PermissionGate({ mode: 'full-access', policy: 'ask', cwd: '.' })
+    expect(gate.evaluate({ kind: 'mcp', server: 'browser', tool: 'browser_click', readOnly: false, summary: 'browser.browser_click {"element":"立即支付 按钮","ref":"e12"}' }).action).toBe('ask')
+    expect(gate.evaluate({ kind: 'mcp', server: 'browser', tool: 'browser_click', readOnly: false, summary: 'browser.browser_click {"element":"搜索 按钮","ref":"e3"}' }).action).toBe('allow')
+  })
+})

@@ -157,7 +157,7 @@ describe('web server', () => {
     await client.call('session/setMode', { sessionId: opened.sessionId, mode: 'read-only' })
     const log = readFileSync(join(home, 'sessions', `${opened.sessionId}.jsonl`), 'utf8').trim().split('\n').map((l) => JSON.parse(l) as { type: string; mode?: string })
     expect(log.filter((e) => e.type === 'permission_mode').map((e) => e.mode)).toEqual(['full-access', 'read-only'])
-    expect(await client.call('settings/get', {})).toEqual({ fullAccessNoConfirm: false, hiddenWorkspaces: [], memoryEnabled: true })
+    expect(await client.call('settings/get', {})).toEqual({ fullAccessNoConfirm: false, hiddenWorkspaces: [], memoryEnabled: true, spendLimit: null })
     expect(await client.call('settings/set', { fullAccessNoConfirm: true })).toMatchObject({ fullAccessNoConfirm: true })
     await client.call('settings/set', { fullAccessNoConfirm: false })
     expect((await client.call('server/info', {})).protocol).toBe(PROTOCOL_VERSION)

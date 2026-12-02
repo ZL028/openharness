@@ -25,7 +25,16 @@ const DANGER: Array<[RegExp, string]> = [
 ]
 
 /** The gate's reasons are written for the model (English); show them to people in Chinese. */
+const RISK: Record<string, string> = { payment: '付款 / 下单', trade: '证券交易', transfer: '转账', message: '以你的名义发送', account: '修改账号设置', delete: '不可恢复的删除', other: '敏感操作' }
+
+/** Approvals that stay red and are never remembered: money, speaking for the user, irreversible steps. */
+export const isSensitiveReason = (reason: string) => /^(is a high-risk|is a sensitive action|may pay, order)/.test(reason)
+
 export function reasonText(reason: string): string {
+  const sensitive = /^is a sensitive action \((\w+)\): ([\s\S]+)$/.exec(reason)
+  if (sensitive) return `需要你确认的${RISK[sensitive[1]!] ?? '敏感操作'}：${sensitive[2]}`
+  const pay = /^may pay, order, transfer or send on the user's behalf \(([\s\S]+)\)$/.exec(reason)
+  if (pay) return `这一步可能涉及付款、下单、转账或代你发送：${pay[1]}`
   const high = /^is a high-risk command \((.+)\)$/.exec(reason)
   if (high) return `高风险操作：${DANGER.find(([p]) => p.test(high[1]!))?.[1] ?? high[1]}`
   if (reason === 'runs a command that may change the system') return '这条命令可能修改系统'
@@ -43,6 +52,7 @@ function approvalTitle(request: Approval): [typeof SquareTerminal, string] {
   if (request.tool === 'powershell' || request.tool === 'bash') return [SquareTerminal, '运行命令']
   if (request.tool === 'write' || request.tool === 'edit') return [FilePen, '修改文件']
   if (request.tool.startsWith('desktop_')) return [Monitor, '操作桌面']
+  if (request.tool === 'confirm_action') return [ShieldAlert, '确认敏感操作']
   if (request.tool.startsWith('mcp__')) return [Plug, `调用 ${request.tool.split('__')[1]} 工具`]
   return [ShieldAlert, request.tool]
 }
@@ -100,7 +110,7 @@ function ApprovalSheet({ request, onRespond }: { request: Approval; onRespond: (
   return (
     <>
       <div className={styles.head}>
-        <span className={clsx(styles.badge, request.reason.startsWith('is a high-risk') && styles.badgeDanger)}>
+        <span className={clsx(styles.badge, isSensitiveReason(request.reason) && styles.badgeDanger)}>
           <Icon size={15} />
         </span>
         <div className={styles.headText}>

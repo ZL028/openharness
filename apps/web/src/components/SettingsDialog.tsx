@@ -5,7 +5,7 @@ import { Dialog } from 'radix-ui'
 import { useEffect, useState } from 'react'
 import { create } from 'zustand'
 import { useSettings, type FontSize, type ThemePreference } from '../settings.ts'
-import { rpc, searchConfig, useStore } from '../store.ts'
+import { callRpc, searchConfig, useStore } from '../store.ts'
 import styles from '../App.module.css'
 
 type Tab = 'appearance' | 'models' | 'assistant' | 'skills' | 'memory' | 'permissions'
@@ -200,11 +200,11 @@ function SkillsPage() {
   const [open, setOpen] = useState<string>()
   const [draft, setDraft] = useState<{ name: string; title: string; body: string }>()
   const [error, setError] = useState<string>()
-  const load = () => void rpc('skills/list', {}).then(setSkills).catch(() => undefined)
+  const load = () => void callRpc('skills/list', {}).then(setSkills).catch(() => undefined)
   useEffect(load, [])
   const save = () => {
     if (!draft) return
-    void rpc('skills/save', draft)
+    void callRpc('skills/save', draft)
       .then(() => {
         setDraft(undefined)
         setError(undefined)
@@ -212,7 +212,7 @@ function SkillsPage() {
       })
       .catch((e: unknown) => setError(e instanceof Error ? e.message : String(e)))
   }
-  const remove = (name: string) => void rpc('skills/delete', { name }).then(load)
+  const remove = (name: string) => void callRpc('skills/delete', { name }).then(load)
   const learned = skills.filter((s) => !s.builtin)
   const builtin = skills.filter((s) => s.builtin)
   const row = (s: SkillView) => (
@@ -406,7 +406,40 @@ function Permissions() {
           <Switch on={!!settings?.fullAccessNoConfirm} onChange={(on) => void updateSettings({ fullAccessNoConfirm: on })} label="完全放开时连高风险命令也不确认" />
         </div>
       </Group>
+      <Group title="敏感操作" hint="付款下单、证券交易、转账、以你的名义发消息、修改账号设置、不可恢复的删除，在任何模式下都会先问你，上面的开关也不影响。浏览器里点“支付”“提交订单”“转账”这类按钮同样会先确认。">
+        <div className={styles.cardRow}>
+          <span className={styles.rowLabel}>
+            单笔金额上限
+            <small>超过上限的操作直接拒绝，不会弹出确认；留空表示不限（仍然每次确认）</small>
+          </span>
+          <SpendLimit value={settings?.spendLimit ?? null} onChange={(spendLimit) => void updateSettings({ spendLimit })} />
+        </div>
+      </Group>
     </>
+  )
+}
+
+function SpendLimit({ value, onChange }: { value: number | null; onChange: (value: number | null) => void }) {
+  const [text, setText] = useState(value == null ? '' : String(value))
+  useEffect(() => setText(value == null ? '' : String(value)), [value])
+  const commit = () => {
+    const n = Number(text)
+    const next = text.trim() === '' || !Number.isFinite(n) || n <= 0 ? null : n
+    if (next !== value) onChange(next)
+    else setText(value == null ? '' : String(value))
+  }
+  return (
+    <input
+      className={styles.inlineInput}
+      style={{ width: 120, flex: 'none', textAlign: 'right' }}
+      inputMode="decimal"
+      value={text}
+      placeholder="不限"
+      onChange={(e) => setText(e.target.value.replace(/[^\d.]/g, ''))}
+      onBlur={commit}
+      onKeyDown={(e) => e.key === 'Enter' && commit()}
+      aria-label="单笔金额上限"
+    />
   )
 }
 

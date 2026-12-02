@@ -83,7 +83,7 @@ const paramSchemas: { [M in MethodName]: z.ZodType<Methods[M]['params']> } = {
   'search/getConfig': z.object({}).strict() as z.ZodType<Record<string, never>>,
   'search/setKey': z.object({ apiKey: z.string().max(4096).nullable() }),
   'settings/get': z.object({}).strict() as z.ZodType<Record<string, never>>,
-  'settings/set': z.object({ fullAccessNoConfirm: z.boolean().optional(), hiddenWorkspaces: z.array(z.string().max(4096)).max(500).optional(), memoryEnabled: z.boolean().optional() }).strict(),
+  'settings/set': z.object({ fullAccessNoConfirm: z.boolean().optional(), hiddenWorkspaces: z.array(z.string().max(4096)).max(500).optional(), memoryEnabled: z.boolean().optional(), spendLimit: z.number().positive().max(1e9).nullable().optional() }).strict(),
   'session/open': z.object({ sessionId }),
   'session/send': z.object({ sessionId, text: z.string().min(1) }),
   'session/cancel': z.object({ sessionId }),
@@ -236,8 +236,8 @@ export async function startWebServer(options: WebServerOptions): Promise<WebServ
       case 'skills/list':
         return skills().list()
       case 'skills/save': {
-        const p = params as Methods['skills/save']['params']
-        return skills().save(p.name, p.title, p.body)
+        const skill = params as Methods['skills/save']['params']
+        return skills().save(skill.name, skill.title, skill.body)
       }
       case 'skills/delete':
         return { deleted: skills().delete((params as Methods['skills/delete']['params']).name) }

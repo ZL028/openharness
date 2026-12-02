@@ -10,9 +10,11 @@ export interface AppSettings {
   hiddenWorkspaces: string[]
   /** Long-term memory: recall into conversations and extract after each turn. On by default. */
   memoryEnabled: boolean
+  /** Largest amount (in the user's currency) one sensitive action may involve; null = no limit, still always asks. */
+  spendLimit: number | null
 }
 
-const DEFAULTS: AppSettings = { fullAccessNoConfirm: false, hiddenWorkspaces: [], memoryEnabled: true }
+const DEFAULTS: AppSettings = { fullAccessNoConfirm: false, hiddenWorkspaces: [], memoryEnabled: true, spendLimit: null }
 
 let cache: { file: string; mtimeMs: number; value: AppSettings } | undefined
 

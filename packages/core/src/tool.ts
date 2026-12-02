@@ -8,6 +8,8 @@ export type PermissionRequest =
   | { kind: 'execute'; command: string; summary: string }
   | { kind: 'mcp'; server: string; tool: string; readOnly: boolean; summary: string }
   | { kind: 'desktop'; action: string; summary: string }
+  /** Payments, trades, transfers, messages sent as the user, account changes, irreversible deletion: always asks. */
+  | { kind: 'sensitive'; category: string; summary: string; amount?: number }
 
 export interface SubagentRequest {
   description: string

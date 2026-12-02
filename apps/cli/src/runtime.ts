@@ -21,7 +21,7 @@ import { builtinTools, detectShell, JobManager } from '@openharness/tools'
 import { harnessHome, type RunConfig } from './config.ts'
 import { ModelRegistry, type ModelSelection } from './models.ts'
 import { readSettings } from './settings.ts'
-import { lifeTools, SkillLibrary, skillTools, webTools } from '@openharness/assistant'
+import { lifeTools, safetyTools, SkillLibrary, skillTools, webTools } from '@openharness/assistant'
 import { memoryTools, MemoryStore, recallNote } from '@openharness/memory'
 
 export interface RuntimeOptions {
@@ -156,7 +156,7 @@ export async function createRuntime(options: RuntimeOptions): Promise<Runtime> {
   // Assistant sessions get no shell (and so no background jobs); the file tools stay in their private folder.
   const builtin = builtinTools(shell, { jobs }).filter((t) => profile === 'engineering' || (t.name !== shell.toolName && !t.name.startsWith('job_')))
   const memoryToolset = memory ? memoryTools(memory, { project, enabled: () => readSettings().memoryEnabled }) : []
-  const web = webTools({ searchKey: () => registry.searchKey() })
+  const web = [...webTools({ searchKey: () => registry.searchKey() }), ...safetyTools()]
   const skillDir = join(harnessHome(), 'skills')
   const life = profile === 'assistant' ? [...lifeTools({ checklistDir: skillDir }), ...skillTools(new SkillLibrary(skillDir))] : []
   const baseTools: ToolDefinition[] = [...builtin, ...web, ...life, ...memoryToolset, ...(desktop ? desktopTools(desktop) : []), ...mcp.tools()]
@@ -178,6 +178,7 @@ export async function createRuntime(options: RuntimeOptions): Promise<Runtime> {
     policy: config.approval,
     cwd,
     trustAll: () => readSettings().fullAccessNoConfirm,
+    spendLimit: () => readSettings().spendLimit,
     ...(options.approvalHandler ? { handler: options.approvalHandler } : {}),
   })
   if (!loggedMode) session.append({ type: 'permission_mode', mode: permissions.mode })

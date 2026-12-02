@@ -36,7 +36,7 @@ export async function toolsFromClient(server: string, client: Client, options: {
       schema: z.record(z.string(), z.unknown()),
       jsonSchema: { type: 'object', ...tool.inputSchema },
       concurrencySafe: readOnly,
-      permission: () => ({ kind: 'mcp', server, tool: tool.name, readOnly, summary: `${server}.${tool.name}` }),
+      permission: (input) => ({ kind: 'mcp', server, tool: tool.name, readOnly, summary: `${server}.${tool.name} ${truncate(JSON.stringify(input), 300)}` }),
       label: (input) => truncate(JSON.stringify(input), 120),
       async execute(input, context): Promise<ToolResult> {
         const result = await client.callTool({ name: tool.name, arguments: input }, undefined, {
