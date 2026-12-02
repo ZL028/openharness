@@ -1,6 +1,6 @@
-import type { EffortName, MemoryView, ModelInfoView, ProtocolName, SkillView } from '@openharness/protocol'
+import type { EffortName, MemoryView, ModelInfoView, ProtocolName, SkillView, ConnectorCatalogView, ConnectorView } from '@openharness/protocol'
 import clsx from 'clsx'
-import { Bell, BookOpen, Brain, Download, ExternalLink, KeyRound, Monitor, Moon, Palette, Pencil, Pin, PinOff, Plus, ShieldAlert, Sparkles, Sun, Trash2, X } from 'lucide-react'
+import { Bell, BookOpen, Brain, Download, ExternalLink, KeyRound, Monitor, Moon, Palette, Pencil, Pin, PinOff, Plug, Plus, ShieldAlert, Sparkles, Sun, Trash2, X } from 'lucide-react'
 import { Dialog } from 'radix-ui'
 import { useEffect, useState } from 'react'
 import { create } from 'zustand'
@@ -8,7 +8,7 @@ import { useSettings, type FontSize, type ThemePreference } from '../settings.ts
 import { callRpc, searchConfig, useStore } from '../store.ts'
 import styles from '../App.module.css'
 
-type Tab = 'appearance' | 'models' | 'assistant' | 'skills' | 'memory' | 'permissions'
+type Tab = 'appearance' | 'models' | 'assistant' | 'skills' | 'connectors' | 'memory' | 'permissions'
 
 const useDialog = create<{ open: boolean; tab: Tab; provider: string | undefined }>(() => ({ open: false, tab: 'appearance', provider: undefined }))
 
@@ -21,6 +21,7 @@ const TABS: Array<[Tab, string, typeof Palette]> = [
   ['models', '模型与密钥', KeyRound],
   ['assistant', '助手', Sparkles],
   ['skills', '技能', BookOpen],
+  ['connectors', '连接器', Plug],
   ['memory', '记忆', Brain],
   ['permissions', '权限', ShieldAlert],
 ]
@@ -50,6 +51,7 @@ export function SettingsDialog() {
             {tab === 'models' && <Models />}
             {tab === 'assistant' && <AssistantPage />}
             {tab === 'skills' && <SkillsPage />}
+            {tab === 'connectors' && <ConnectorsPage />}
             {tab === 'memory' && <MemoryPage />}
             {tab === 'permissions' && <Permissions />}
           </div>
@@ -194,6 +196,105 @@ const KINDS: Array<[MemoryView['kind'], string]> = [
   ['fact', '事实与笔记'],
   ['project', '项目'],
 ]
+
+function ConnectorsPage() {
+  const [catalog, setCatalog] = useState<ConnectorCatalogView[]>([])
+  const [installed, setInstalled] = useState<ConnectorView[]>([])
+  const [env, setEnv] = useState<Record<string, string>>({})
+  const [busy, setBusy] = useState<string>()
+  const [error, setError] = useState<string>()
+  const load = () =>
+    void callRpc('connectors/list', {})
+      .then((r) => {
+        setCatalog(r.catalog)
+        setInstalled(r.installed)
+      })
+      .catch(() => undefined)
+  useEffect(load, [])
+  const act = (name: string, run: () => Promise<unknown>) => {
+    setBusy(name)
+    setError(undefined)
+    void run()
+      .then(() => {
+        setEnv({})
+        load()
+      })
+      .catch((e: unknown) => setError(e instanceof Error ? e.message : String(e)))
+      .finally(() => setBusy(undefined))
+  }
+  const install = (name: string, keys: string[]) =>
+    act(name, () => callRpc('connectors/install', { name, env: Object.fromEntries(keys.map((k) => [k, env[`${name}:${k}`] ?? '']).filter(([, v]) => v)) }))
+  const envInputs = (name: string, keys: string[], have: string[] = []) =>
+    keys.map((k) => (
+      <input
+        key={k}
+        className={styles.inlineInput}
+        type="password"
+        autoComplete="off"
+        placeholder={have.includes(k) ? `${k}（已设置）` : k}
+        value={env[`${name}:${k}`] ?? ''}
+        onChange={(e) => setEnv({ ...env, [`${name}:${k}`]: e.target.value })}
+      />
+    ))
+  const custom = installed.filter((i) => !catalog.some((c) => c.id === i.name))
+  return (
+    <>
+      <h3 className={styles.pageTitle}>连接器</h3>
+      <Group hint="连接器（MCP 服务器）让助手直接调用某个服务，比点网页更快更稳。助手也会自己推荐并请你确认安装。安装或修改后在新对话里生效。Key 只保存在本机 ~/.openharness/mcp.json，不会显示出来。">
+        {error && <p className={styles.formStatus}>{error}</p>}
+        {catalog.map((c) => {
+          const have = installed.find((i) => i.name === c.id)
+          return (
+            <div key={c.id} className={styles.connectorRow}>
+              <span className={styles.rowLabel}>
+                {c.title}
+                {have && <em className={styles.connectorBadge}>{have.missing.length ? '缺少 Key' : '已安装'}</em>}
+                <small>
+                  {c.description} ·{' '}
+                  <a href={c.homepage} target="_blank" rel="noreferrer">
+                    官网 <ExternalLink size={10} />
+                  </a>
+                </small>
+              </span>
+              <div className={styles.connectorActions}>
+                {envInputs(c.id, c.env, have?.env)}
+                {have && (
+                  <button type="button" className={styles.secondaryButton} disabled={busy === c.id} onClick={() => act(c.id, () => callRpc('connectors/remove', { name: c.id }))}>
+                    移除
+                  </button>
+                )}
+                {(!have || c.env.length > 0) && (
+                  <button type="button" className={styles.primaryButton} disabled={busy === c.id || (!have && c.env.some((k) => !env[`${c.id}:${k}`]))} onClick={() => install(c.id, c.env)}>
+                    {have ? '保存' : '安装'}
+                  </button>
+                )}
+              </div>
+            </div>
+          )
+        })}
+      </Group>
+      {custom.length > 0 && (
+        <Group title="其他已安装">
+          {custom.map((i) => (
+            <div key={i.name} className={styles.connectorRow}>
+              <span className={styles.rowLabel}>
+                {i.name}
+                <small>
+                  {i.command} {i.args.join(' ')}
+                </small>
+              </span>
+              <div className={styles.connectorActions}>
+                <button type="button" className={styles.secondaryButton} disabled={busy === i.name} onClick={() => act(i.name, () => callRpc('connectors/remove', { name: i.name }))}>
+                  移除
+                </button>
+              </div>
+            </div>
+          ))}
+        </Group>
+      )}
+    </>
+  )
+}
 
 function SkillsPage() {
   const [skills, setSkills] = useState<SkillView[]>([])

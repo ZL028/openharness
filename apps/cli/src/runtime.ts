@@ -16,7 +16,7 @@ import {
 } from '@openharness/core'
 import type { ModelProvider } from '@openharness/llm'
 import { DesktopHelper, desktopTools } from '@openharness/desktop'
-import { loadMcpConfig, McpManager, type McpServerConfig, type McpServerStatus } from '@openharness/mcp'
+import { connectorTools, ConnectorStore, loadMcpConfig, McpManager, type McpServerConfig, type McpServerStatus } from '@openharness/mcp'
 import { builtinTools, detectShell, JobManager } from '@openharness/tools'
 import { harnessHome, type RunConfig } from './config.ts'
 import { ModelRegistry, type ModelSelection } from './models.ts'
@@ -156,7 +156,7 @@ export async function createRuntime(options: RuntimeOptions): Promise<Runtime> {
   // Assistant sessions get no shell (and so no background jobs); the file tools stay in their private folder.
   const builtin = builtinTools(shell, { jobs }).filter((t) => profile === 'engineering' || (t.name !== shell.toolName && !t.name.startsWith('job_')))
   const memoryToolset = memory ? memoryTools(memory, { project, enabled: () => readSettings().memoryEnabled }) : []
-  const web = [...webTools({ searchKey: () => registry.searchKey() }), ...safetyTools()]
+  const web = [...webTools({ searchKey: () => registry.searchKey() }), ...safetyTools(), ...connectorTools(new ConnectorStore(harnessHome()))]
   const skillDir = join(harnessHome(), 'skills')
   const life = profile === 'assistant' ? [...lifeTools({ checklistDir: skillDir }), ...skillTools(new SkillLibrary(skillDir))] : []
   const baseTools: ToolDefinition[] = [...builtin, ...web, ...life, ...memoryToolset, ...(desktop ? desktopTools(desktop) : []), ...mcp.tools()]

@@ -60,6 +60,10 @@ export interface Methods {
   'skills/list': { params: Record<string, never>; result: SkillView[] }
   'skills/save': { params: { name: string; title: string; body: string }; result: SkillView }
   'skills/delete': { params: { name: string }; result: { deleted: boolean } }
+  /** Connectors (MCP servers in ~/.openharness/mcp.json); env values are write-only. */
+  'connectors/list': { params: Record<string, never>; result: { catalog: ConnectorCatalogView[]; installed: ConnectorView[] } }
+  'connectors/install': { params: { name: string; command?: string; args?: string[]; env?: Record<string, string> }; result: ConnectorView }
+  'connectors/remove': { params: { name: string }; result: { deleted: boolean } }
   'search/getConfig': { params: Record<string, never>; result: { hasKey: boolean; keyHint: string | null } }
   'search/setKey': { params: { apiKey: string | null }; result: { hasKey: boolean; keyHint: string | null } }
   'settings/get': { params: Record<string, never>; result: AppSettingsView }
@@ -141,4 +145,22 @@ export interface SkillView {
   body: string
   builtin: boolean
   updatedAt: string | null
+}
+
+export interface ConnectorCatalogView {
+  id: string
+  title: string
+  description: string
+  command: string
+  args: string[]
+  env: string[]
+  homepage: string
+}
+
+export interface ConnectorView {
+  name: string
+  command: string
+  args: string[]
+  env: string[]
+  missing: string[]
 }

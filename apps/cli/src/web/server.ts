@@ -9,6 +9,7 @@ import { z } from 'zod'
 import type { RunConfig } from '../config.ts'
 import { readSettings, writeSettings } from '../settings.ts'
 import { SkillLibrary } from '@openharness/assistant'
+import { CONNECTOR_CATALOG, ConnectorStore } from '@openharness/mcp'
 import { harnessHome } from '../config.ts'
 import { listDirs } from './dirs.ts'
 import { HubError, SessionHub } from './hub.ts'
@@ -77,6 +78,9 @@ const paramSchemas: { [M in MethodName]: z.ZodType<Methods[M]['params']> } = {
     model: z.string().min(1).max(200),
     capabilities: z.object({ efforts: z.array(z.enum(['low', 'medium', 'high', 'max'])).max(4).optional(), canDisable: z.boolean().optional(), fast: z.boolean().optional() }).strict().nullable(),
   }),
+  'connectors/list': z.object({}).strict() as z.ZodType<Record<string, never>>,
+  'connectors/install': z.object({ name: z.string().regex(/^[a-z0-9][a-z0-9_-]{0,39}$/), command: z.string().min(1).max(200).optional(), args: z.array(z.string().max(500)).max(40).optional(), env: z.record(z.string().max(100), z.string().max(4096)).optional() }),
+  'connectors/remove': z.object({ name: z.string().min(1).max(40) }),
   'skills/list': z.object({}).strict() as z.ZodType<Record<string, never>>,
   'skills/save': z.object({ name: z.string().regex(/^[a-z0-9][a-z0-9_-]{0,47}$/), title: z.string().min(1).max(80), body: z.string().min(1).max(8000) }),
   'skills/delete': z.object({ name: z.string().min(1).max(48) }),
@@ -233,6 +237,18 @@ export async function startWebServer(options: WebServerOptions): Promise<WebServ
         return hub.exportMemories()
       case 'search/sessions':
         return hub.searchSessions((params as Methods['search/sessions']['params']).query)
+      case 'connectors/list':
+        return { catalog: CONNECTOR_CATALOG, installed: connectors().list() }
+      case 'connectors/install': {
+        const c = params as Methods['connectors/install']['params']
+        const entry = CONNECTOR_CATALOG.find((e) => e.id === c.name)
+        const existing = connectors().list().find((e) => e.name === c.name)
+        const command = c.command ?? entry?.command ?? existing?.command
+        if (!command) throw new HubError(`unknown connector ${c.name}`, 'invalid')
+        return connectors().install(c.name, command, c.args ?? entry?.args ?? existing?.args ?? [], c.env)
+      }
+      case 'connectors/remove':
+        return { deleted: connectors().remove((params as Methods['connectors/remove']['params']).name) }
       case 'skills/list':
         return skills().list()
       case 'skills/save': {
@@ -369,3 +385,4 @@ function serveStatic(root: string, req: IncomingMessage, res: ServerResponse): v
 }
 
 const skills = () => new SkillLibrary(join(harnessHome(), 'skills'))
+const connectors = () => new ConnectorStore(harnessHome())

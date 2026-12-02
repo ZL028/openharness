@@ -2187,3 +2187,47 @@
   font: 12.5px/1.6 var(--font-mono, ui-monospace, monospace);
   outline: none;
 }
+
+.connectorRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  padding: 10px 14px;
+}
+
+.connectorRow + .connectorRow {
+  border-top: 1px solid var(--border);
+}
+
+.connectorRow .rowLabel {
+  flex: 1 1 220px;
+}
+
+.connectorRow small a {
+  color: var(--accent);
+  text-decoration: none;
+}
+
+.connectorActions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+.connectorActions .inlineInput {
+  width: 190px;
+  flex: none;
+}
+
+.connectorBadge {
+  margin-left: 8px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: 11px;
+  font-style: normal;
+  font-weight: 500;
+}
