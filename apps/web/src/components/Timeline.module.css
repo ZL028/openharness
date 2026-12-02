@@ -16,7 +16,7 @@
 .column {
   max-width: 820px;
   margin: 0 auto;
-  padding: 16px 44px 24px;
+  padding: 16px 44px calc(var(--composer-h, 120px) + 28px);
   display: flex;
   flex-direction: column;
 }
@@ -32,7 +32,7 @@
 .navigator {
   position: absolute;
   right: 12px;
-  top: 50%;
+  top: calc(50% - var(--composer-h, 120px) / 2);
   transform: translateY(-50%);
   display: flex;
   flex-direction: column;
@@ -326,29 +326,14 @@
   font-size: 12.5px;
 }
 
-/* Running text: a light band sweeping across the label. */
+/* Running label: a slow breathe, no colour sweep. */
 .shimmer {
-  background: linear-gradient(
-    90deg,
-    var(--text-muted) 0%,
-    var(--text-muted) 40%,
-    var(--text) 50%,
-    var(--text-muted) 60%,
-    var(--text-muted) 100%
-  );
-  background-size: 250% 100%;
-  background-clip: text;
-  color: transparent !important;
-  animation: shimmer 1.8s linear infinite;
+  animation: breathe 1.8s ease-in-out infinite;
 }
 
-@keyframes shimmer {
-  from {
-    background-position: 100% 0;
-  }
-
-  to {
-    background-position: -150% 0;
+@keyframes breathe {
+  50% {
+    opacity: 0.45;
   }
 }
 

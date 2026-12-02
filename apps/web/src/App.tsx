@@ -1,7 +1,7 @@
 import clsx from 'clsx'
 import { Menu, PanelLeftOpen, PanelRightClose, PanelRightOpen } from 'lucide-react'
 import { LayoutGroup, motion } from 'motion/react'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import styles from './App.module.css'
 import { Composer } from './components/Composer.tsx'
 import { InteractionCard } from './components/InteractionCard.tsx'
@@ -108,21 +108,30 @@ function SessionView({ onOpenStats }: { onOpenStats: () => void }) {
   const pending = useStore((s) => s.pending)
   const respond = useStore((s) => s.respond)
   const regenerate = useStore((s) => s.regenerate)
+  const bottom = useRef<HTMLDivElement>(null)
+  const [composerHeight, setComposerHeight] = useState(120)
+  useEffect(() => {
+    const el = bottom.current
+    if (!el) return
+    const observer = new ResizeObserver(() => setComposerHeight(el.offsetHeight))
+    observer.observe(el)
+    return () => observer.disconnect()
+  }, [])
   if (!session) return null
   const requests = Object.values(pending).filter((r) => r.sessionId === session.id)
   return (
-    <>
+    <div className={styles.sessionView} style={{ '--composer-h': `${composerHeight}px` } as React.CSSProperties}>
       <Timeline items={session.timeline.items} running={session.timeline.running} onRegenerate={() => void regenerate()}>
         {requests.map((request) => (
           <InteractionCard key={request.requestId} request={request} onRespond={(response) => void respond(request.requestId, response)} />
         ))}
       </Timeline>
-      <div className={styles.bottom}>
+      <div ref={bottom} className={styles.bottom}>
         <PendingBar requests={requests} />
         <motion.div layoutId="composer" transition={COMPOSER_SPRING}>
           <Composer onOpenStats={onOpenStats} />
         </motion.div>
       </div>
-    </>
+    </div>
   )
 }

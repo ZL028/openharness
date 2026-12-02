@@ -241,11 +241,11 @@
   border-radius: 7px;
   display: grid;
   place-items: center;
-  color: #fff;
-  background: linear-gradient(145deg, #6d7cff, #4a5cf0 55%, #7c4ddf);
+  color: var(--surface);
+  background: var(--text);
   box-shadow:
-    inset 0 1px 0 rgb(255 255 255 / 35%),
-    0 2px 6px rgb(74 92 240 / 35%);
+    inset 0 1px 0 rgb(255 255 255 / 18%),
+    0 1px 3px rgb(0 0 0 / 18%);
 }
 
 .brandName {
@@ -604,51 +604,60 @@
 
 .homeTitle {
   margin: 0;
-  font-size: 30px;
+  font-family: var(--font-display);
+  font-size: 32px;
   font-weight: 600;
-  letter-spacing: -0.02em;
-  background: linear-gradient(180deg, var(--text), color-mix(in srgb, var(--text) 72%, transparent));
-  background-clip: text;
-  color: transparent;
+  letter-spacing: -0.025em;
+  color: var(--text);
 }
 
 .homeComposer {
   width: min(720px, 100%);
 }
 
-/* ---------- Composer ---------- */
-.bottom {
-  flex: none;
-  padding: 0 24px 16px;
+/* ---------- Conversation with a floating composer ---------- */
+.sessionView {
   position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
 }
 
-.bottom::before {
-  content: '';
+/* The composer floats over the conversation; the timeline reserves --composer-h at its end. */
+.bottom {
   position: absolute;
   left: 0;
   right: 0;
-  top: -28px;
-  height: 28px;
-  background: linear-gradient(to bottom, transparent, var(--canvas));
+  bottom: 0;
+  padding: 0 24px 14px;
   pointer-events: none;
+  z-index: 10;
 }
 
 .bottom > div {
-  max-width: 800px;
+  max-width: 780px;
   margin: 0 auto;
+  pointer-events: auto;
 }
 
 .composer {
   position: relative;
-  border-radius: 20px;
-  background: var(--glass-strong);
+  border-radius: 22px;
   padding: 4px 8px 8px;
-  transition: box-shadow 0.2s, border-color 0.2s;
+  transition: box-shadow 0.25s var(--ease), border-color 0.25s;
+}
+
+.composer:global(.glass) {
+  background: linear-gradient(180deg, var(--glass-sheen), transparent 40%), var(--glass-strong);
+  box-shadow:
+    var(--glass-highlight),
+    0 0 0 0.5px var(--glass-edge),
+    var(--shadow-lg);
 }
 
 .composer:focus-within {
-  border-color: color-mix(in srgb, var(--accent) 35%, var(--glass-border));
+  border-color: var(--border-strong);
 }
 
 .composerPlan {
@@ -757,11 +766,11 @@
   display: grid;
   place-items: center;
   color: #fff;
-  background: linear-gradient(160deg, #6d7cff, var(--accent));
+  background: var(--accent);
   box-shadow:
-    inset 0 1px 0 rgb(255 255 255 / 30%),
-    0 3px 10px -2px rgb(74 92 240 / 45%);
-  transition: transform 0.15s var(--ease), opacity 0.15s, filter 0.15s;
+    inset 0 1px 0 rgb(255 255 255 / 25%),
+    0 1px 3px color-mix(in srgb, var(--accent) 35%, transparent);
+  transition: transform 0.2s var(--spring), opacity 0.15s, filter 0.15s, background 0.2s;
 }
 
 .sendButton:disabled {

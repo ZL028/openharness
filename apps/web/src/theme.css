@@ -1,63 +1,69 @@
 /*
- * Design system. Glass is reserved for chrome that floats above content (sidebar, composer,
- * menus, panels); reading surfaces stay near-opaque. Glass needs something to refract, so the
- * page sits on a soft, slowly drifting colour field. light-dark() follows the manual theme
- * switch via color-scheme on <html> (see settings.ts); keep build.cssTarget modern so it is not lowered.
+ * Design system: neutral greys, one accent (iOS system blue), glass only on chrome that floats
+ * above content. Depth comes from light, not colour: a soft neutral backdrop with fine grain,
+ * a specular top edge and a double hairline on glass. light-dark() follows the manual theme
+ * switch via color-scheme on <html>; keep build.cssTarget modern so it is not lowered.
  */
 :root {
   color-scheme: light dark;
 
-  /* Page and surfaces */
-  --bg: light-dark(#eceef3, #0a0b10);
-  --canvas: light-dark(rgb(255 255 255 / 76%), rgb(18 20 27 / 78%));
-  --glass: light-dark(rgb(255 255 255 / 58%), rgb(30 33 44 / 52%));
-  --glass-strong: light-dark(rgb(255 255 255 / 84%), rgb(34 37 49 / 82%));
-  --glass-hover: light-dark(rgb(255 255 255 / 70%), rgb(255 255 255 / 6%));
-  --glass-border: light-dark(rgb(255 255 255 / 75%), rgb(255 255 255 / 9%));
-  --glass-edge: light-dark(rgb(16 24 40 / 7%), rgb(0 0 0 / 55%));
-  --glass-highlight: inset 0 1px 0 light-dark(rgb(255 255 255 / 95%), rgb(255 255 255 / 7%));
-  --blur: blur(30px) saturate(1.9);
-  --surface: light-dark(#ffffff, #171922);
-  --surface-2: light-dark(rgb(16 24 40 / 4.5%), rgb(255 255 255 / 5%));
-  --surface-3: light-dark(rgb(16 24 40 / 8%), rgb(255 255 255 / 9%));
-  --border: light-dark(rgb(16 24 40 / 8%), rgb(255 255 255 / 8%));
-  --border-strong: light-dark(rgb(16 24 40 / 14%), rgb(255 255 255 / 14%));
+  /* Backdrop and surfaces */
+  --bg: light-dark(#ececef, #0c0c0d);
+  --bg-top: light-dark(#f7f7f9, #18181a);
+  --canvas: light-dark(rgb(255 255 255 / 74%), rgb(24 24 26 / 74%));
+  --glass: light-dark(rgb(255 255 255 / 52%), rgb(40 40 43 / 48%));
+  --glass-strong: light-dark(rgb(255 255 255 / 80%), rgb(44 44 47 / 80%));
+  --glass-hover: light-dark(rgb(255 255 255 / 72%), rgb(255 255 255 / 7%));
+  --glass-sheen: light-dark(rgb(255 255 255 / 55%), rgb(255 255 255 / 5%));
+  --glass-border: light-dark(rgb(255 255 255 / 70%), rgb(255 255 255 / 10%));
+  --glass-edge: light-dark(rgb(0 0 0 / 7%), rgb(0 0 0 / 60%));
+  --glass-highlight:
+    inset 0 1px 0 light-dark(rgb(255 255 255 / 90%), rgb(255 255 255 / 9%)),
+    inset 0 -1px 0 light-dark(rgb(0 0 0 / 3%), rgb(0 0 0 / 25%));
+  --blur: blur(28px) saturate(1.6);
+  --surface: light-dark(#ffffff, #1c1c1e);
+  --surface-2: light-dark(rgb(0 0 0 / 4%), rgb(255 255 255 / 5%));
+  --surface-3: light-dark(rgb(0 0 0 / 7%), rgb(255 255 255 / 9%));
+  --border: light-dark(rgb(0 0 0 / 7%), rgb(255 255 255 / 8%));
+  --border-strong: light-dark(rgb(0 0 0 / 13%), rgb(255 255 255 / 15%));
 
   /* Text */
-  --text: light-dark(#14161c, #eceef3);
-  --text-muted: light-dark(#5d6372, #a2a8b6);
-  --text-faint: light-dark(#949aa8, #6c7282);
+  --text: light-dark(#1d1d1f, #f5f5f7);
+  --text-muted: light-dark(#6e6e73, #a1a1a6);
+  --text-faint: light-dark(#a1a1a6, #6e6e73);
 
-  /* Colour */
-  --accent: light-dark(#4a5cf0, #8d9cff);
-  --accent-soft: light-dark(rgb(74 92 240 / 9%), rgb(141 156 255 / 13%));
+  /* One accent; status colours are used for status only */
+  --accent: light-dark(#007aff, #0a84ff);
+  --accent-soft: light-dark(rgb(0 122 255 / 10%), rgb(10 132 255 / 16%));
   --accent-text: #ffffff;
-  --success: light-dark(#17935a, #4cc38a);
-  --warning: light-dark(#b26b00, #f0b845);
-  --warning-soft: light-dark(rgb(178 107 0 / 9%), rgb(240 184 69 / 12%));
-  --danger: light-dark(#d23f4a, #f27a82);
-  --danger-soft: light-dark(rgb(210 63 74 / 8%), rgb(242 122 130 / 12%));
-  --plan: light-dark(#7c4ddf, #b69bff);
-  --plan-soft: light-dark(rgb(124 77 223 / 9%), rgb(182 155 255 / 13%));
-  --code-bg: light-dark(rgb(16 24 40 / 3.5%), rgb(0 0 0 / 28%));
+  --success: light-dark(#248a3d, #30d158);
+  --warning: light-dark(#b25000, #ff9f0a);
+  --warning-soft: light-dark(rgb(255 149 0 / 10%), rgb(255 159 10 / 13%));
+  --danger: light-dark(#d70015, #ff453a);
+  --danger-soft: light-dark(rgb(255 59 48 / 8%), rgb(255 69 58 / 13%));
+  --plan: var(--accent);
+  --plan-soft: var(--accent-soft);
+  --code-bg: light-dark(rgb(0 0 0 / 3.5%), rgb(0 0 0 / 30%));
 
   /* Depth */
-  --shadow: light-dark(0 1px 2px rgb(16 24 40 / 6%), 0 1px 2px rgb(0 0 0 / 40%));
+  --shadow: light-dark(0 1px 2px rgb(0 0 0 / 6%), 0 1px 2px rgb(0 0 0 / 50%));
   --shadow-float: light-dark(
-    0 1px 1px rgb(16 24 40 / 4%),
-    0 10px 30px -8px rgb(16 24 40 / 14%),
-    0 30px 70px -20px rgb(16 24 40 / 18%)
+    0 1px 2px rgb(0 0 0 / 4%),
+    0 8px 24px -10px rgb(0 0 0 / 14%),
+    0 28px 64px -24px rgb(0 0 0 / 16%)
   );
-  --shadow-lg: light-dark(0 12px 40px -8px rgb(16 24 40 / 22%), 0 16px 48px -8px rgb(0 0 0 / 65%));
+  --shadow-lg: light-dark(0 2px 6px rgb(0 0 0 / 5%), 0 4px 10px rgb(0 0 0 / 40%)), light-dark(0 22px 56px -12px rgb(0 0 0 / 24%), 0 24px 60px -12px rgb(0 0 0 / 70%));
 
   /* Shape and type */
-  --r-lg: 18px;
+  --r-lg: 20px;
   --r-md: 12px;
   --r-sm: 8px;
   --radius: 12px;
-  --font-sans: 'Segoe UI Variable Text', 'Segoe UI', -apple-system, 'PingFang SC', 'HarmonyOS Sans SC', 'Microsoft YaHei UI', 'Microsoft YaHei', system-ui, sans-serif;
-  --font-mono: 'Cascadia Code', 'JetBrains Mono', ui-monospace, Consolas, monospace;
-  --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --font-sans: 'Segoe UI Variable Text', 'Segoe UI', -apple-system, 'SF Pro Text', 'PingFang SC', 'Microsoft YaHei UI', 'Microsoft YaHei', system-ui, sans-serif;
+  --font-display: 'Segoe UI Variable Display', 'Segoe UI', -apple-system, 'SF Pro Display', 'PingFang SC', 'Microsoft YaHei UI', system-ui, sans-serif;
+  --font-mono: 'Cascadia Code', 'JetBrains Mono', 'SF Mono', ui-monospace, Consolas, monospace;
+  --ease: cubic-bezier(0.25, 0.8, 0.25, 1);
+  --spring: cubic-bezier(0.34, 1.36, 0.64, 1);
 }
 
 * {
@@ -72,39 +78,32 @@ body,
 }
 
 body {
-  background: var(--bg);
+  background:
+    radial-gradient(120% 80% at 15% -10%, var(--bg-top), transparent 60%),
+    radial-gradient(90% 70% at 100% 110%, light-dark(#e2e2e6, #121214), transparent 60%),
+    var(--bg);
   color: var(--text);
   font-family: var(--font-sans);
   font-size: var(--font-size, 14px);
   line-height: 1.6;
+  letter-spacing: -0.003em;
   -webkit-font-smoothing: antialiased;
   text-rendering: optimizeLegibility;
   overflow: hidden;
 }
 
-/* The colour field behind the glass: a few large, very soft blobs that drift slowly. */
+/* Fine grain: gives the glass something to diffuse without introducing colour. */
 body::before {
   content: '';
   position: fixed;
-  inset: -20%;
+  inset: 0;
   z-index: -1;
   pointer-events: none;
-  background:
-    radial-gradient(38% 42% at 18% 22%, light-dark(rgb(112 138 255 / 55%), rgb(70 84 220 / 30%)), transparent 70%),
-    radial-gradient(34% 40% at 82% 18%, light-dark(rgb(190 150 255 / 50%), rgb(130 70 210 / 24%)), transparent 70%),
-    radial-gradient(40% 44% at 70% 86%, light-dark(rgb(255 180 150 / 45%), rgb(200 80 120 / 14%)), transparent 70%),
-    radial-gradient(36% 40% at 20% 84%, light-dark(rgb(120 215 205 / 42%), rgb(30 150 160 / 16%)), transparent 70%);
-  filter: blur(20px);
-  animation: drift 60s ease-in-out infinite alternate;
+  opacity: 0.06;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0.5 0 0 0 0 0.5 0 0 0 0 0.5 0 0 0 1 0'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23n)'/%3E%3C/svg%3E");
 }
 
-@keyframes drift {
-  to {
-    transform: translate3d(3%, -2%, 0) scale(1.06) rotate(4deg);
-  }
-}
-
-/* In the desktop app on Windows 11 the system acrylic replaces the colour field. */
+/* Windows 11 desktop app: the system acrylic replaces the backdrop. */
 html.acrylic body {
   background: transparent;
 }
@@ -114,8 +113,8 @@ html.acrylic body::before {
 }
 
 html.acrylic {
-  --canvas: light-dark(rgb(255 255 255 / 86%), rgb(20 22 29 / 86%));
-  --glass: light-dark(rgb(255 255 255 / 40%), rgb(30 33 44 / 38%));
+  --canvas: light-dark(rgb(255 255 255 / 84%), rgb(24 24 26 / 84%));
+  --glass: light-dark(rgb(255 255 255 / 36%), rgb(40 40 43 / 34%));
 }
 
 button,
@@ -124,6 +123,7 @@ select,
 textarea {
   font: inherit;
   color: inherit;
+  letter-spacing: inherit;
 }
 
 button {
@@ -132,16 +132,21 @@ button {
 
 button:disabled {
   cursor: not-allowed;
-  opacity: 0.45;
+  opacity: 0.4;
 }
 
 :focus-visible {
-  outline: 2px solid color-mix(in srgb, var(--accent) 70%, transparent);
+  outline: 2px solid color-mix(in srgb, var(--accent) 60%, transparent);
   outline-offset: 2px;
 }
 
 ::selection {
-  background: color-mix(in srgb, var(--accent) 24%, transparent);
+  background: color-mix(in srgb, var(--accent) 22%, transparent);
+}
+
+/* Thinner icon strokes read as more refined at small sizes. */
+svg.lucide {
+  stroke-width: 1.7;
 }
 
 ::-webkit-scrollbar {
@@ -164,9 +169,12 @@ button:disabled {
   background: transparent;
 }
 
-/* Shared glass material for floating chrome. */
+/*
+ * Glass material. A sheen gradient over the tint lights the upper edge, an inner highlight
+ * and bottom shade give it thickness, and an outer hairline separates it from the backdrop.
+ */
 .glass {
-  background: var(--glass);
+  background: linear-gradient(180deg, var(--glass-sheen), transparent 38%), var(--glass);
   backdrop-filter: var(--blur);
   border: 1px solid var(--glass-border);
   box-shadow:
@@ -175,12 +183,11 @@ button:disabled {
     var(--shadow-float);
 }
 
-/* Radix popovers / menus share one floating style. */
 .floating {
-  background: var(--glass-strong);
+  background: linear-gradient(180deg, var(--glass-sheen), transparent 30%), var(--glass-strong);
   backdrop-filter: var(--blur);
   border: 1px solid var(--glass-border);
-  border-radius: 14px;
+  border-radius: 16px;
   box-shadow:
     var(--glass-highlight),
     0 0 0 0.5px var(--glass-edge),
@@ -189,13 +196,13 @@ button:disabled {
   min-width: 220px;
   z-index: 60;
   transform-origin: var(--radix-dropdown-menu-content-transform-origin, var(--radix-popover-content-transform-origin, center));
-  animation: pop 0.16s var(--ease);
+  animation: pop 0.22s var(--spring);
 }
 
 @keyframes pop {
   from {
     opacity: 0;
-    transform: scale(0.96) translateY(-2px);
+    transform: scale(0.96) translateY(4px);
   }
 }
 
@@ -204,20 +211,22 @@ button:disabled {
   align-items: center;
   gap: 10px;
   padding: 7px 10px;
-  border-radius: 9px;
+  border-radius: 10px;
   font-size: 13px;
   color: var(--text);
   outline: none;
   cursor: default;
   user-select: none;
+  transition: background 0.12s;
 }
 
-.menuItem[data-highlighted] {
+.menuItem[data-highlighted],
+button.menuItem:hover {
   background: var(--surface-3);
 }
 
 .menuItem[data-disabled] {
-  opacity: 0.45;
+  opacity: 0.4;
 }
 
 .menuItem svg {
@@ -238,7 +247,7 @@ button:disabled {
 
 .menuSeparator {
   height: 1px;
-  margin: 5px 6px;
+  margin: 5px 8px;
   background: var(--border);
 }
 
@@ -251,7 +260,7 @@ button:disabled {
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before {
-    animation: none !important;
-    transition: none !important;
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
   }
 }
