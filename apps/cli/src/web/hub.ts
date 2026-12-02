@@ -1,12 +1,15 @@
 import { randomUUID } from 'node:crypto'
 import { existsSync, statSync } from 'node:fs'
 import { resolve } from 'node:path'
-import { costWithoutCache, estimateCostUsd, sessionStats, sessionTitle, type ApprovalAnswer, type ApprovalRequest, type Interaction, type PermissionMode } from '@openharness/core'
+import { costWithoutCache, estimateCostUsd, sessionStats, sessionTitle, type ApprovalAnswer, type ApprovalRequest, type Interaction, type PermissionMode, type SessionEvent } from '@openharness/core'
 import type { ModelProvider } from '@openharness/llm'
 import type {
   InteractionRequest,
   InteractionResponse,
   McpServerView,
+  MemoryView,
+  ProfileName,
+  SessionHitView,
   ModelSelectionView,
   NotificationName,
   Notifications,
@@ -19,7 +22,9 @@ import type {
 } from '@openharness/protocol'
 import type { RunConfig } from '../config.ts'
 import type { ModelRegistry } from '../models.ts'
-import { createRuntime, modelRegistry, sessionStore, type Runtime } from '../runtime.ts'
+import { applyExtraction, extractMemories } from '@openharness/memory'
+import { createRuntime, memoryStore, modelRegistry, sessionStore, type Runtime } from '../runtime.ts'
+import { readSettings } from '../settings.ts'
 import { snapshotEvents, toWire } from './wire.ts'
 
 export type Broadcast = <N extends NotificationName>(method: N, params: Notifications[N]) => void
@@ -65,6 +70,7 @@ export class SessionHub {
     this.#broadcast = options.broadcast
     this.#provider = options.provider
     this.registry = options.registry ?? modelRegistry(options.config)
+    this.#backfill()
   }
 
   async setModel(sessionId: string, selection: ModelSelectionView): Promise<SessionStatus> {
@@ -83,12 +89,15 @@ export class SessionHub {
       .map((s) => ({ ...s, running: this.#live.get(s.id)?.runtime.agent.running ?? false }))
   }
 
-  async create(params: { cwd?: string; mode?: PermissionModeName; plan?: boolean; model?: ModelSelectionView }): Promise<SessionOpened> {
+  async create(params: { cwd?: string; mode?: PermissionModeName; plan?: boolean; model?: ModelSelectionView; profile?: ProfileName; incognito?: boolean }): Promise<SessionOpened> {
     const cwd = resolve(params.cwd?.trim() || this.#config.cwd)
-    if (!existsSync(cwd) || !statSync(cwd).isDirectory()) throw new HubError(`目录不存在：${cwd}`, 'invalid')
+    if (params.profile !== 'assistant' && (!existsSync(cwd) || !statSync(cwd).isDirectory())) throw new HubError(`目录不存在：${cwd}`, 'invalid')
     let live: LiveSession
     try {
-      live = await this.#start({ ...this.#config, cwd, mode: params.mode ?? this.#config.mode, plan: false }, undefined, params.model)
+      live = await this.#start({ ...this.#config, cwd, mode: params.mode ?? this.#config.mode, plan: false }, undefined, params.model, {
+        ...(params.profile ? { profile: params.profile } : {}),
+        ...(params.incognito ? { incognito: true } : {}),
+      })
     } catch (error) {
       throw new HubError(error instanceof Error ? error.message : String(error), 'invalid')
     }
@@ -115,10 +124,14 @@ export class SessionHub {
     this.#event(sessionId, { type: 'user_message', text, source: 'user' })
     live.turn = agent
       .runTurn(text, { signal: controller.signal })
+      .then((result) => {
+        if (result.reason === 'completed') void this.#remember(sessionId, live, text, result.text)
+      })
       .catch(() => undefined)
       .finally(() => {
         live.controller = undefined
         live.turnEvents = []
+        this.#index(sessionId, live.runtime.session.events)
         this.#status(sessionId)
         this.#broadcast('session/listChanged', {})
       })
@@ -181,8 +194,103 @@ export class SessionHub {
       this.#live.delete(sessionId)
     }
     const deleted = sessionStore().delete(sessionId)
+    memoryStore().forgetSession(sessionId)
     this.#broadcast('session/listChanged', {})
     return { deleted }
+  }
+
+  /** Sidebar content search over the full-text index of conversations. */
+  searchSessions(query: string): SessionHitView[] {
+    const titles = new Map(sessionStore().list().map((s) => [s.id, s.title]))
+    return memoryStore()
+      .searchSessions(query)
+      .filter((hit) => titles.has(hit.sessionId))
+      .map((hit) => ({ ...hit, title: titles.get(hit.sessionId) ?? '' }))
+  }
+
+  /** Indexes conversation text written since the last call (user messages and replies). */
+  #index(sessionId: string, events: readonly SessionEvent[]): void {
+    try {
+      const store = memoryStore()
+      const from = store.indexedSeq(sessionId)
+      const texts: string[] = []
+      for (const event of events) {
+        if (event.seq <= from) continue
+        if (event.type === 'user_message' && event.source === 'user') texts.push(...event.content.flatMap((b) => (b.type === 'text' ? [b.text] : [])))
+        if (event.type === 'assistant_message') texts.push(...event.content.flatMap((b) => (b.type === 'text' ? [b.text] : [])))
+      }
+      const last = events.at(-1)?.seq ?? from
+      if (last > from) store.indexText(sessionId, texts, last)
+    } catch {
+      // the index is rebuildable; never fail a turn over it
+    }
+  }
+
+  /** Index sessions written before this server started (and by the CLI). */
+  #backfill(): void {
+    setTimeout(() => {
+      const store = sessionStore()
+      for (const summary of store.list()) {
+        try {
+          if (memoryStore().indexedSeq(summary.id) < 0) this.#index(summary.id, store.load(summary.id))
+        } catch {
+          // skip unreadable sessions
+        }
+      }
+    }, 0).unref()
+  }
+
+  /**
+   * After a completed turn: one cheap model call (thinking off) extracts durable memories and
+   * updates the session summary. Runs in the background; failures only skip memory.
+   */
+  async #remember(sessionId: string, live: LiveSession, userText: string, assistantText: string): Promise<void> {
+    const memory = live.runtime.memory
+    // An injected provider means a scripted test run: no side calls.
+    if (!memory || this.#provider || !readSettings().memoryEnabled) return
+    try {
+      const selection = live.runtime.selection
+      const project = live.runtime.profile === 'engineering' ? live.runtime.session.meta.cwd : null
+      const extraction = await extractMemories({
+        provider: this.registry.create(selection),
+        model: selection.model,
+        userText,
+        assistantText,
+        existing: [...memory.briefing({ project, limit: 40 }), ...memory.search(userText, { limit: 10, project })],
+        previousSummary: memory.summary(sessionId),
+        signal: AbortSignal.timeout(60_000),
+      })
+      if (!extraction) return
+      const added = applyExtraction(memory, extraction, { sessionId, project })
+      if (added.length) this.#broadcast('memory/saved', { sessionId, memories: added })
+    } catch {
+      // best-effort: no key for the side call, network error, unparseable reply
+    }
+  }
+
+  memories(query?: string, kind?: MemoryView['kind']): MemoryView[] {
+    return memoryStore().list({ ...(query ? { query } : {}), ...(kind ? { kind } : {}) })
+  }
+
+  addMemory(content: string, kind: MemoryView['kind'], project?: string | null): MemoryView | null {
+    return memoryStore().add({ content, kind, project: kind === 'project' ? (project ?? null) : null, origin: 'user' })
+  }
+
+  updateMemory(id: number, patch: { content?: string; kind?: MemoryView['kind']; pinned?: boolean }): MemoryView | null {
+    return memoryStore().update(id, patch)
+  }
+
+  deleteMemory(id: number, undo = false): { deleted: boolean } {
+    return { deleted: memoryStore().delete(id, undo) }
+  }
+
+  clearMemories(): { cleared: boolean } {
+    memoryStore().clear()
+    return { cleared: true }
+  }
+
+  exportMemories(): { markdown: string } {
+    return { markdown: memoryStore().exportMarkdown() }
   }
 
   async stats(sessionId: string): Promise<SessionStatsView> {
@@ -234,11 +342,12 @@ export class SessionHub {
     return promise
   }
 
-  async #start(config: RunConfig, resume?: string, selection?: ModelSelectionView): Promise<LiveSession> {
+  async #start(config: RunConfig, resume?: string, selection?: ModelSelectionView, extra: { profile?: ProfileName; incognito?: boolean } = {}): Promise<LiveSession> {
     let sessionId = resume ?? ''
     const runtime = await createRuntime({
       config,
       registry: this.registry,
+      ...extra,
       ...(resume ? { resume } : {}),
       ...(selection ? { selection } : {}),
       ...(this.#provider ? { provider: this.#provider } : {}),
@@ -275,6 +384,8 @@ export class SessionHub {
       sessionId: id,
       cwd: session.meta.cwd,
       title: sessionTitle(session.events),
+      profile: session.meta.profile ?? 'engineering',
+      incognito: !!session.meta.incognito,
       status: this.#statusOf(live),
       snapshot,
       pending: [...this.#pending.values()].map((p) => p.request).filter((r) => r.sessionId === id),

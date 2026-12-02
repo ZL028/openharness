@@ -12,7 +12,18 @@ export type TurnEndReason = 'completed' | 'cancelled' | 'max_steps' | 'max_token
  * statistics read the same events.
  */
 export type SessionEventBody =
-  | { type: 'session_meta'; version: number; sessionId: string; cwd: string; createdAt: string; parent?: { sessionId: string; callId: string } }
+  | {
+      type: 'session_meta'
+      version: number
+      sessionId: string
+      cwd: string
+      createdAt: string
+      parent?: { sessionId: string; callId: string }
+      /** assistant (personal tasks) or engineering (a project; the default). Fixed for the session. */
+      profile?: 'engineering' | 'assistant'
+      /** Nothing from this session goes into long-term memory. */
+      incognito?: boolean
+    }
   /** A title chosen by the user; overrides the default (first user message). Log-only. */
   | { type: 'session_title'; title: string }
   /** Pinned sessions are listed first. Log-only. */

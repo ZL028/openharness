@@ -12,6 +12,7 @@
     "@openharness/desktop": "workspace:*",
     "@openharness/llm": "workspace:*",
     "@openharness/mcp": "workspace:*",
+    "@openharness/memory": "workspace:*",
     "@openharness/protocol": "workspace:*",
     "@openharness/tools": "workspace:*",
     "commander": "15.0.0",

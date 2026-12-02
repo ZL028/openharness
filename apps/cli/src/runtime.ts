@@ -1,3 +1,4 @@
+import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import {
   Agent,
@@ -20,6 +21,7 @@ import { builtinTools, detectShell, JobManager } from '@openharness/tools'
 import { harnessHome, type RunConfig } from './config.ts'
 import { ModelRegistry, type ModelSelection } from './models.ts'
 import { readSettings } from './settings.ts'
+import { memoryTools, MemoryStore, recallNote } from '@openharness/memory'
 
 export interface RuntimeOptions {
   config: RunConfig
@@ -34,6 +36,12 @@ export interface RuntimeOptions {
   /** Model for a new session (defaults to the saved default / configuration). */
   selection?: ModelSelection
   registry?: ModelRegistry
+  /** New sessions only: assistant (personal tasks, private folder, no shell) or engineering. */
+  profile?: 'engineering' | 'assistant'
+  /** New sessions only: keep this session out of long-term memory. */
+  incognito?: boolean
+  /** Long-term memory store (defaults to ~/.openharness/memory.db; tests pass their own or null). */
+  memory?: MemoryStore | null
   /** Skip MCP servers (tests). */
   mcp?: boolean
 }
@@ -45,6 +53,9 @@ export interface Runtime {
   resumed: boolean
   mcp: { status: McpServerStatus[]; errors: string[] }
   selection: ModelSelection
+  profile: 'engineering' | 'assistant'
+  /** Memory store used by this session, or null when memory is off for it (incognito / disabled). */
+  memory: MemoryStore | null
   /** Switches the session's model from the next request on (logged as model_switch). */
   switchModel(selection: ModelSelection): void
   /** Changes the permission mode and logs it, so it survives resume. */
@@ -67,6 +78,26 @@ export function sessionStore(): JsonlSessionStore {
   return new JsonlSessionStore(join(harnessHome(), 'sessions'))
 }
 
+const memoryStores = new Map<string, MemoryStore>()
+
+/** One shared store per memory.db path (SQLite connection reused across sessions). */
+export function memoryStore(): MemoryStore {
+  const path = join(harnessHome(), 'memory.db')
+  let store = memoryStores.get(path)
+  if (!store) {
+    store = new MemoryStore(path)
+    memoryStores.set(path, store)
+  }
+  return store
+}
+
+/** The assistant's private working folder (assistant-mode sessions are not tied to a project). */
+export function assistantHome(): string {
+  const dir = join(harnessHome(), 'assistant')
+  mkdirSync(dir, { recursive: true })
+  return dir
+}
+
 export async function createRuntime(options: RuntimeOptions): Promise<Runtime> {
   const { config } = options
   const registry = options.registry ?? modelRegistry(config)
@@ -82,8 +113,12 @@ export async function createRuntime(options: RuntimeOptions): Promise<Runtime> {
     session = Session.load(store, latest.id)
     resumed = true
   } else {
-    session = Session.create({ cwd: config.cwd, store })
+    const profile = options.profile ?? 'engineering'
+    session = Session.create({ cwd: profile === 'assistant' ? assistantHome() : config.cwd, store, profile, ...(options.incognito ? { incognito: true } : {}) })
   }
+  const profile = session.meta.profile ?? 'engineering'
+  const memory = options.memory === null || session.meta.incognito || !readSettings().memoryEnabled ? null : (options.memory ?? memoryStore())
+  const project = profile === 'engineering' ? session.meta.cwd : null
   // A resumed session keeps its original working directory and prompt date, so the cached prefix still matches.
   const cwd = session.meta.cwd
 
@@ -106,7 +141,10 @@ export async function createRuntime(options: RuntimeOptions): Promise<Runtime> {
   const desktop = config.desktop && process.platform === 'win32' ? new DesktopHelper() : undefined
   const shell = detectShell()
   const jobs = new JobManager()
-  const baseTools: ToolDefinition[] = [...builtinTools(shell, { jobs }), ...(desktop ? desktopTools(desktop) : []), ...mcp.tools()]
+  // Assistant sessions get no shell (and so no background jobs); the file tools stay in their private folder.
+  const builtin = builtinTools(shell, { jobs }).filter((t) => profile === 'engineering' || (t.name !== shell.toolName && !t.name.startsWith('job_')))
+  const memoryToolset = memory ? memoryTools(memory, { project, enabled: () => readSettings().memoryEnabled }) : []
+  const baseTools: ToolDefinition[] = [...builtin, ...memoryToolset, ...(desktop ? desktopTools(desktop) : []), ...mcp.tools()]
   const tools: ToolDefinition[] = [...baseTools, createRunCodeTool(baseTools.map((t) => t.name))]
   const systemPrompt = buildSystemPrompt({
     cwd,
@@ -115,7 +153,9 @@ export async function createRuntime(options: RuntimeOptions): Promise<Runtime> {
     toolNames: tools.map((t) => t.name),
     date: session.meta.createdAt.slice(0, 10),
     projectInstructions: loadProjectInstructions(cwd, harnessHome()),
+    profile,
   })
+  const shownMemories = new Set<number>()
   // The permission mode is part of the session: a resumed session keeps the mode it last had.
   const loggedMode = session.events.findLast((e) => e.type === 'permission_mode')
   const permissions = new PermissionGate({
@@ -139,6 +179,7 @@ export async function createRuntime(options: RuntimeOptions): Promise<Runtime> {
     permissions,
     spillDir: join(harnessHome(), 'spill', session.id),
     compaction: { autoThresholdTokens: compactAt(selection) },
+    ...(memory ? { recall: ({ text, first }: { text: string; first: boolean }) => (readSettings().memoryEnabled ? recallNote(memory, { text, project, first, shown: shownMemories }) : undefined) } : {}),
     ...(options.interaction ? { interaction: options.interaction } : {}),
     ...(options.onEvent ? { onEvent: options.onEvent } : {}),
   })
@@ -150,6 +191,8 @@ export async function createRuntime(options: RuntimeOptions): Promise<Runtime> {
     permissions,
     resumed,
     mcp: { status: mcp.status(), errors: mcpConfig.errors },
+    profile,
+    memory,
     get selection() {
       const last = session.events.findLast((e) => e.type === 'model_switch')
       return last?.type === 'model_switch' ? { provider: last.provider, model: last.model, thinking: last.thinking, effort: last.effort ?? config.effort, ...(last.fast ? { fast: true } : {}) } : selection

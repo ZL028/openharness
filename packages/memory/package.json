@@ -1,0 +1,15 @@
+{
+  "name": "@openharness/memory",
+  "version": "0.1.0",
+  "description": "Long-term memory: a local SQLite store (memories, session summaries, full-text index of conversations) and the memory tools",
+  "license": "Apache-2.0",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@openharness/core": "workspace:*",
+    "@openharness/llm": "workspace:*",
+    "zod": "4.6.6"
+  }
+}

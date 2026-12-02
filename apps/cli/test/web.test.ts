@@ -157,10 +157,27 @@ describe('web server', () => {
     await client.call('session/setMode', { sessionId: opened.sessionId, mode: 'read-only' })
     const log = readFileSync(join(home, 'sessions', `${opened.sessionId}.jsonl`), 'utf8').trim().split('\n').map((l) => JSON.parse(l) as { type: string; mode?: string })
     expect(log.filter((e) => e.type === 'permission_mode').map((e) => e.mode)).toEqual(['full-access', 'read-only'])
-    expect(await client.call('settings/get', {})).toEqual({ fullAccessNoConfirm: false, hiddenWorkspaces: [] })
+    expect(await client.call('settings/get', {})).toEqual({ fullAccessNoConfirm: false, hiddenWorkspaces: [], memoryEnabled: true })
     expect(await client.call('settings/set', { fullAccessNoConfirm: true })).toMatchObject({ fullAccessNoConfirm: true })
     await client.call('settings/set', { fullAccessNoConfirm: false })
     expect((await client.call('server/info', {})).protocol).toBe(PROTOCOL_VERSION)
+    client.close()
+  })
+
+  it('creates assistant sessions in a private folder and manages long-term memory', async () => {
+    const client = await TestClient.connect(rpcUrl())
+    const opened = await client.call('session/create', { profile: 'assistant', incognito: true })
+    expect(opened).toMatchObject({ profile: 'assistant', incognito: true, cwd: join(home, 'assistant') })
+    expect((await client.call('session/list', {})).find((s) => s.id === opened.sessionId)?.profile).toBe('assistant')
+
+    const saved = await client.call('memory/add', { content: '订酒店要含早餐', kind: 'profile' })
+    expect(saved).toMatchObject({ kind: 'profile', origin: 'user' })
+    expect(await client.call('memory/add', { content: '密码是 hunter2', kind: 'fact' })).toBeNull()
+    expect((await client.call('memory/list', { query: '含早餐' })).map((m) => m.content)).toEqual(['订酒店要含早餐'])
+    expect(await client.call('memory/update', { id: saved!.id, pinned: true })).toMatchObject({ pinned: true })
+    expect((await client.call('memory/export', {})).markdown).toContain('订酒店要含早餐')
+    expect(await client.call('memory/delete', { id: saved!.id, undo: true })).toEqual({ deleted: true })
+    expect(await client.call('memory/list', {})).toEqual([])
     client.close()
   })
 

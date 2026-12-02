@@ -61,6 +61,11 @@ export interface AgentOptions {
   /** 0 for the main agent, 1 for subagents. */
   depth?: number
   onEvent?: (event: AgentEvent) => void
+  /**
+   * Context recalled for a new user message (e.g. long-term memory). It is appended to the
+   * history as a system note after the message, never folded into the system prompt.
+   */
+  recall?: (input: { text: string; first: boolean }) => string | undefined
 }
 
 /** Live, process-local events for UIs. Durable facts go to the session log. */
@@ -161,6 +166,16 @@ export class Agent {
     this.#emit({ type: 'plan_mode', active })
   }
 
+  #recall(content: UserBlock[], first: boolean): string | undefined {
+    const text = content.flatMap((b) => (b.type === 'text' ? [b.text] : [])).join('\n')
+    try {
+      return this.#options.recall?.({ text, first })
+    } catch {
+      // Memory is best-effort: a failing store must never block a turn.
+      return undefined
+    }
+  }
+
   get model(): string {
     return this.#options.model
   }
@@ -242,6 +257,8 @@ export class Agent {
     this.#repeatGuard.reset()
     this.session.append({ type: 'turn_start', turn })
     this.session.append({ type: 'user_message', content, source: 'user' })
+    const recalled = this.#recall(content, turn === 1)
+    if (recalled) this.session.append({ type: 'user_message', content: [{ type: 'text', text: recalled }], source: 'system' })
     this.#emit({ type: 'turn_start', turn })
 
     try {

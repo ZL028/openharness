@@ -8,9 +8,11 @@ export interface AppSettings {
   fullAccessNoConfirm: boolean
   /** Folders removed from the "recent workspaces" list (the folders themselves are untouched). */
   hiddenWorkspaces: string[]
+  /** Long-term memory: recall into conversations and extract after each turn. On by default. */
+  memoryEnabled: boolean
 }
 
-const DEFAULTS: AppSettings = { fullAccessNoConfirm: false, hiddenWorkspaces: [] }
+const DEFAULTS: AppSettings = { fullAccessNoConfirm: false, hiddenWorkspaces: [], memoryEnabled: true }
 
 let cache: { file: string; mtimeMs: number; value: AppSettings } | undefined
 

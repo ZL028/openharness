@@ -27,6 +27,7 @@ export interface SessionSummary {
   updatedAt: string
   title: string
   pinned: boolean
+  profile: 'engineering' | 'assistant'
 }
 
 const ACTIVITY = new Set<SessionEvent['type']>(['user_message', 'assistant_message', 'tool_result', 'turn_end'])
@@ -52,7 +53,7 @@ export class Session {
     this.#store = store
   }
 
-  static create(options: { cwd: string; store?: SessionStore; id?: string; parent?: { sessionId: string; callId: string } }): Session {
+  static create(options: { cwd: string; store?: SessionStore; id?: string; parent?: { sessionId: string; callId: string }; profile?: 'engineering' | 'assistant'; incognito?: boolean }): Session {
     const id = options.id ?? newSessionId()
     const session = new Session(id, [], options.store)
     session.append({
@@ -62,6 +63,8 @@ export class Session {
       cwd: options.cwd,
       createdAt: new Date().toISOString(),
       ...(options.parent ? { parent: options.parent } : {}),
+      ...(options.profile === 'assistant' ? { profile: 'assistant' as const } : {}),
+      ...(options.incognito ? { incognito: true } : {}),
     })
     return session
   }
@@ -156,6 +159,7 @@ export class JsonlSessionStore implements SessionStore {
           updatedAt: sessionUpdatedAt(events, meta.createdAt),
           title: sessionTitle(events),
           pinned: sessionPinned(events),
+          profile: meta.profile ?? 'engineering',
         })
       } catch {
         // skip unreadable sessions
@@ -201,7 +205,7 @@ export class MemorySessionStore implements SessionStore {
   list(): SessionSummary[] {
     return [...this.sessions.entries()].map(([id, events]) => {
       const meta = events[0] as SessionEventOf<'session_meta'>
-      return { id, cwd: meta.cwd, createdAt: meta.createdAt, updatedAt: sessionUpdatedAt(events, meta.createdAt), title: sessionTitle(events), pinned: sessionPinned(events) }
+      return { id, cwd: meta.cwd, createdAt: meta.createdAt, updatedAt: sessionUpdatedAt(events, meta.createdAt), title: sessionTitle(events), pinned: sessionPinned(events), profile: meta.profile ?? 'engineering' }
     })
   }
 }

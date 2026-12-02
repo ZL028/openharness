@@ -57,6 +57,7 @@ export interface SessionSummaryView {
   updatedAt: string
   running: boolean
   pinned: boolean
+  profile: ProfileName
 }
 
 export interface DirListing {
@@ -76,10 +77,32 @@ export type InteractionResponse =
   | { kind: 'plan'; approved: boolean; feedback?: string }
   | { kind: 'questions'; answers: string[] }
 
+export type ProfileName = 'engineering' | 'assistant'
+
+export interface MemoryView {
+  id: number
+  kind: 'profile' | 'fact' | 'project'
+  content: string
+  project: string | null
+  origin: 'auto' | 'user' | 'model'
+  pinned: boolean
+  sourceSession: string | null
+  createdAt: string
+  updatedAt: string
+}
+
+export interface SessionHitView {
+  sessionId: string
+  title: string
+  snippet: string
+}
+
 export interface SessionOpened {
   sessionId: string
   cwd: string
   title: string
+  profile: ProfileName
+  incognito: boolean
   status: SessionStatus
   /** The session's history as events; fold them with `applyEvent` exactly like live ones. */
   snapshot: WireEvent[]
@@ -111,11 +134,12 @@ export interface McpServerView {
  * Bumped whenever methods or payloads change. The client compares it with the server's so a
  * stale server (started before an update) shows a restart hint instead of failing calls.
  */
-export const PROTOCOL_VERSION = 5
+export const PROTOCOL_VERSION = 6
 
 export interface AppSettingsView {
   fullAccessNoConfirm: boolean
   hiddenWorkspaces: string[]
+  memoryEnabled: boolean
 }
 
 export interface ServerInfo {

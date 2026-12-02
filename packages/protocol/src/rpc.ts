@@ -8,7 +8,10 @@ import type {
   AppSettingsView,
   DirListing,
   EffortName,
+  MemoryView,
   ModelInfoView,
+  ProfileName,
+  SessionHitView,
   ModelSelectionView,
   ProtocolName,
   ProviderView,
@@ -26,7 +29,16 @@ import type {
 export interface Methods {
   'server/info': { params: Record<string, never>; result: ServerInfo }
   'session/list': { params: Record<string, never>; result: SessionSummaryView[] }
-  'session/create': { params: { cwd?: string; mode?: PermissionModeName; plan?: boolean; model?: ModelSelectionView }; result: SessionOpened }
+  'session/create': { params: { cwd?: string; mode?: PermissionModeName; plan?: boolean; model?: ModelSelectionView; profile?: ProfileName; incognito?: boolean }; result: SessionOpened }
+  'memory/list': { params: { query?: string; kind?: MemoryView['kind'] }; result: MemoryView[] }
+  'memory/add': { params: { content: string; kind: MemoryView['kind']; project?: string | null }; result: MemoryView | null }
+  'memory/update': { params: { id: number; content?: string; kind?: MemoryView['kind']; pinned?: boolean }; result: MemoryView | null }
+  /** With undo, automatic extraction will not add the same memory again. */
+  'memory/delete': { params: { id: number; undo?: boolean }; result: { deleted: boolean } }
+  'memory/clear': { params: Record<string, never>; result: { cleared: boolean } }
+  'memory/export': { params: Record<string, never>; result: { markdown: string } }
+  /** Sessions whose conversation text matches (sidebar search). */
+  'search/sessions': { params: { query: string }; result: SessionHitView[] }
   /** Switches the session's model from the next request on. */
   'session/setModel': { params: { sessionId: string } & ModelSelectionView; result: SessionStatus }
   'models/providers': { params: Record<string, never>; result: ProviderView[] }
@@ -69,6 +81,8 @@ export interface Notifications {
   'session/listChanged': Record<string, never>
   'interaction/request': InteractionRequest
   'interaction/resolved': { requestId: string; sessionId: string }
+  /** Memories extracted automatically after a turn (the UI offers to undo them). */
+  'memory/saved': { sessionId: string; memories: MemoryView[] }
 }
 
 export type MethodName = keyof Methods
