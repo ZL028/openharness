@@ -1,0 +1,14 @@
+{
+  "name": "@openharness/assistant",
+  "version": "0.1.0",
+  "description": "Assistant-mode tools that need no API key: weather (Open-Meteo), web search and page reading, map links, scenario checklists, structured option cards",
+  "license": "Apache-2.0",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@openharness/core": "workspace:*",
+    "zod": "4.6.6"
+  }
+}

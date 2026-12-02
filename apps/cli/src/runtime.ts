@@ -21,6 +21,7 @@ import { builtinTools, detectShell, JobManager } from '@openharness/tools'
 import { harnessHome, type RunConfig } from './config.ts'
 import { ModelRegistry, type ModelSelection } from './models.ts'
 import { readSettings } from './settings.ts'
+import { lifeTools, webTools } from '@openharness/assistant'
 import { memoryTools, MemoryStore, recallNote } from '@openharness/memory'
 
 export interface RuntimeOptions {
@@ -135,7 +136,10 @@ export async function createRuntime(options: RuntimeOptions): Promise<Runtime> {
   if (!resumed) session.append({ type: 'model_switch', provider: selection.provider, model: selection.model, thinking: selection.thinking, effort: selection.effort, ...(selection.fast ? { fast: true } : {}) })
 
   const mcpConfig = options.mcp === false ? { servers: {}, files: [], errors: [] } : loadMcpConfig({ home: harnessHome(), cwd })
-  if (config.browser && !mcpConfig.servers.browser) mcpConfig.servers.browser = BROWSER_SERVER
+  // Assistant sessions always get the browser, with a persistent profile so the user's logins (OTA sites, coupons) survive.
+  if ((config.browser || profile === 'assistant') && !mcpConfig.servers.browser) {
+    mcpConfig.servers.browser = { ...BROWSER_SERVER, args: [...('args' in BROWSER_SERVER ? (BROWSER_SERVER.args ?? []) : []), '--user-data-dir', join(harnessHome(), 'browser-profile')] } as McpServerConfig
+  }
   const mcp = await McpManager.connect(mcpConfig.servers, { cwd })
 
   const desktop = config.desktop && process.platform === 'win32' ? new DesktopHelper() : undefined
@@ -144,7 +148,9 @@ export async function createRuntime(options: RuntimeOptions): Promise<Runtime> {
   // Assistant sessions get no shell (and so no background jobs); the file tools stay in their private folder.
   const builtin = builtinTools(shell, { jobs }).filter((t) => profile === 'engineering' || (t.name !== shell.toolName && !t.name.startsWith('job_')))
   const memoryToolset = memory ? memoryTools(memory, { project, enabled: () => readSettings().memoryEnabled }) : []
-  const baseTools: ToolDefinition[] = [...builtin, ...memoryToolset, ...(desktop ? desktopTools(desktop) : []), ...mcp.tools()]
+  const web = webTools({ searchKey: () => registry.searchKey() })
+  const life = profile === 'assistant' ? lifeTools({ checklistDir: join(harnessHome(), 'skills') }) : []
+  const baseTools: ToolDefinition[] = [...builtin, ...web, ...life, ...memoryToolset, ...(desktop ? desktopTools(desktop) : []), ...mcp.tools()]
   const tools: ToolDefinition[] = [...baseTools, createRunCodeTool(baseTools.map((t) => t.name))]
   const systemPrompt = buildSystemPrompt({
     cwd,

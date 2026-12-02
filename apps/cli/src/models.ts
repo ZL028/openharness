@@ -38,6 +38,8 @@ interface ModelsFile {
   baseURLs?: Record<string, string>
   custom?: CustomProvider[]
   selection?: ModelSelection
+  /** Web search API key (Tavily); never returned to the UI. */
+  searchKey?: string
   /** Model IDs the user added to a provider (shown even when the API does not list them). */
   extraModels?: Record<string, string[]>
   /** Per-model capability overrides, keyed by provider/model. */
@@ -152,6 +154,22 @@ export class ModelRegistry {
         ...(preset.keyURL ? { keyURL: preset.keyURL } : {}),
       }
     })
+  }
+
+  searchKey(): string | undefined {
+    return this.#read().searchKey || process.env.TAVILY_API_KEY || undefined
+  }
+
+  searchKeyHint(): string | null {
+    const key = this.searchKey()
+    return key ? maskKey(key) : null
+  }
+
+  setSearchKey(key: string | null): void {
+    const data = this.#read()
+    if (key?.trim()) data.searchKey = key.trim()
+    else delete data.searchKey
+    this.#write(data)
   }
 
   setKey(id: string, apiKey: string | null, baseURL?: string | null): void {
