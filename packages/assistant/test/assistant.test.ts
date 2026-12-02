@@ -25,14 +25,18 @@ describe('web tools', () => {
       urls.push(String(url))
       return String(url).includes('tavily')
         ? new Response(JSON.stringify({ results: [{ title: 'T', url: 'https://t', content: 'tavily' }] }))
-        : new Response('<li class="b_algo"><h2><a href="https://b">Bing</a></h2></li>', { headers: { 'content-type': 'text/html' } })
+        : String(url).includes('baidu')
+          ? new Response('<div class="result c-container new-pmd" mu="https://real.example/a"><h3 class="t"><a href="http://www.baidu.com/link?url=x">春熙路 <em>酒店</em></a></h3><span>含早 双床</span></div>')
+          : new Response('<li class="b_algo"><h2><a href="https://b">Bing</a></h2></li>', { headers: { 'content-type': 'text/html' } })
     }) as typeof fetch
     let key: string | undefined
     const tools = webTools({ fetch: fakeFetch, searchKey: () => key })
-    expect(await run(tools, 'web_search', { query: '成都 酒店' })).toContain('Results from Bing')
+    const keyless = await run(tools, 'web_search', { query: '成都 酒店' })
+    expect(keyless).toContain('Results from Baidu')
+    expect(keyless).toContain('1. 春熙路 酒店\n   https://real.example/a\n   含早 双床')
     key = 'tvly-x'
     expect(await run(tools, 'web_search', { query: '成都 酒店' })).toContain('Results from Tavily')
-    expect(urls[0]).toContain('cn.bing.com/search?q=%E6%88%90%E9%83%BD')
+    expect(urls[0]).toContain('www.baidu.com/s?wd=%E6%88%90%E9%83%BD')
   })
 })
 
@@ -63,7 +67,7 @@ describe('skill library', () => {
     const { join } = await import('node:path')
     const { SkillLibrary, skillTools } = await import('../src/index.ts')
     const library = new SkillLibrary(join(mkdtempSync(join(tmpdir(), 'oh-skills-')), 'skills'))
-    expect(library.list().find((s) => s.name === 'hotel')?.builtin).toBe(true)
+    expect(library.list().find((s) => s.name === 'hotel')).toMatchObject({ builtin: true, title: '订酒店检查清单' })
     const tools = skillTools(library)
     expect(await run(tools, 'skill_save', { name: 'train-12306', title: '12306 买火车票', body: '1. 打开 12306 官网\n2. 登录需用户完成' })).toContain('train-12306')
     expect(await run(tools, 'skill_list', {})).toContain('train-12306: 12306 买火车票')

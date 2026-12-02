@@ -15,7 +15,7 @@ export interface Skill {
 const NAME = /^[a-z0-9][a-z0-9_-]{0,47}$/
 
 function parse(name: string, text: string): { title: string; body: string } {
-  const match = /^#\s+(.+)\r?\n/.exec(text)
+  const match = /^#\s+(.+)\r?\n/.exec(text) ?? /^([^\-\n#][^\n]{0,39})\r?\n/.exec(text)
   return match ? { title: match[1]!.trim(), body: text.slice(match[0].length).trim() } : { title: name, body: text.trim() }
 }
 

@@ -12,7 +12,7 @@ export interface SearchResult {
 function decode(text: string): string {
   return text
     .replace(/<[^>]+>/g, '')
-    .replace(/&nbsp;/g, ' ')
+    .replace(/&nbsp;|&ensp;|&emsp;/g, ' ')
     .replace(/&amp;/g, '&')
     .replace(/&lt;/g, '<')
     .replace(/&gt;/g, '>')
@@ -31,6 +31,21 @@ export function parseBing(html: string): SearchResult[] {
     if (!link) continue
     const snippet = /<p[^>]*>([\s\S]*?)<\/p>/.exec(block)?.[1] ?? /class="b_caption"[^>]*>([\s\S]*?)<\/div>/.exec(block)?.[1] ?? ''
     results.push({ title: decode(link[2]!), url: decode(link[1]!), snippet: decode(snippet).slice(0, 300) })
+  }
+  return results
+}
+
+/** Results from Baidu's HTML page (no key). Links are Baidu redirects unless the block carries the real URL (mu). */
+export function parseBaidu(html: string): SearchResult[] {
+  const results: SearchResult[] = []
+  for (const block of html.split(/<div[^>]+class="[^"]*\bc-container\b[^"]*"/).slice(1)) {
+    const link = /<h3[^>]*>\s*<a[^>]+href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/.exec(block)
+    if (!link) continue
+    const real = /\bmu="(https?:[^"]+)"/.exec(block.slice(0, 600))?.[1]?.replace(/^https?:\/\/nourl\..*/, '') || undefined
+    const rest = block.slice((link.index ?? 0) + link[0].length, (link.index ?? 0) + link[0].length + 4000)
+    const snippet = htmlToText(rest).text.replace(/<[^>]*>?/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 300)
+    const title = decode(link[2]!)
+    if (title) results.push({ title, url: decode(real ?? link[1]!), snippet })
   }
   return results
 }
@@ -82,10 +97,18 @@ export function webTools(options: WebOptions = {}): ToolDefinition[] {
           results = (body.results ?? []).map((r) => ({ title: r.title, url: r.url, snippet: r.content.slice(0, 300) }))
           source = 'Tavily'
         } else {
-          const response = await doFetch(`https://cn.bing.com/search?q=${encodeURIComponent(input.query)}&setlang=zh-Hans`, { headers: { 'user-agent': UA, 'accept-language': 'zh-CN,zh;q=0.9' }, signal: context.signal })
-          if (!response.ok) return { content: `Search failed: HTTP ${response.status}. Try the browser instead.`, isError: true }
-          results = parseBing(await response.text()).slice(0, limit)
-          source = 'Bing'
+          // Keyless: Baidu first (anonymous Bing requests often get unrelated results), Bing as the fallback.
+          const headers = { 'user-agent': UA, 'accept-language': 'zh-CN,zh;q=0.9' }
+          const page = (url: string) => doFetch(url, { headers, signal: context.signal }).then((r) => (r.ok ? r.text() : '')).catch((error: unknown) => {
+            if (context.signal.aborted) throw error
+            return ''
+          })
+          results = parseBaidu(await page(`https://www.baidu.com/s?wd=${encodeURIComponent(input.query)}&rn=${Math.max(limit, 10)}`)).slice(0, limit)
+          source = 'Baidu'
+          if (!results.length) {
+            results = parseBing(await page(`https://cn.bing.com/search?q=${encodeURIComponent(input.query)}&setlang=zh-Hans`)).slice(0, limit)
+            source = 'Bing'
+          }
         }
         if (!results.length) return { content: 'No results (the search page may have changed or blocked the request). Try different words or use the browser.' }
         const lines = results.map((r, i) => `${i + 1}. ${r.title}\n   ${r.url}\n   ${r.snippet}`)
