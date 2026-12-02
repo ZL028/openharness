@@ -7,9 +7,10 @@ OpenHarness is a TypeScript pnpm monorepo (Node 24+). Packages export their `src
 - `packages/llm` — model types (Anthropic Messages shapes), protocol adapters (`anthropic.ts` incl. DeepSeek, `openai-chat.ts`, `openai-responses.ts`, `gemini.ts`), provider presets (`providers.ts`), retry, `ScriptedProvider` for tests. Adapters must drop thinking blocks whose signature belongs to another provider (`oai:` / `gemini:` prefixes)
 - `packages/core` — `Agent` loop, `Session` event log + `JsonlSessionStore`, `deriveMessages` projection, tool pipeline, `PermissionGate`, guards, plan mode + `subagent` / `exit_plan_mode` tools, compaction, system prompt
 - `packages/tools` — built-in tools (shell, read, write, edit, glob, grep, todo_write, ask_user_question)
-- `packages/mcp` — MCP config (`~/.openharness/mcp.json`, `<cwd>/.openharness/mcp.json`), `McpManager`, MCP tools as agent tools
+- `packages/mcp` — MCP config (`~/.openharness/mcp.json`, `<cwd>/.openharness/mcp.json`), `McpManager`, MCP tools as agent tools, connector catalog + `ConnectorStore` / `connector_*` tools (npx / uvx package names only)
 - `packages/desktop` — Windows desktop tools (`desktop_*`) over a JSON-line PowerShell 5.1 helper (`helper/desktop-helper.ps1`: UI Automation, SendInput, GDI screenshots); tests are read-only and must never click or type
 - `packages/memory` — long-term memory in `~/.openharness/memory.db` (node:sqlite, FTS5 trigram): `MemoryStore`, memory tools, `extractMemories` / `recallNote`. Recalled memory is appended as a system note, never in the system prompt; never store secrets
+- `packages/assistant` — assistant tools: `web_search` (Tavily key, else Baidu then Bing HTML), `web_fetch`, `weather` (Open-Meteo), `map_link`, `get_location` (asks via the `location` interaction, IP fallback), `present_options` (option cards), `checklist`, `SkillLibrary` + `skill_*` tools (`~/.openharness/skills`), `confirm_action`, `ScheduleStore` + `schedule_*` / `notify_user` (`~/.openharness/schedules.json`, run by the web hub's 30 s scheduler)
 - `packages/protocol` — environment-neutral wire protocol (JSON-RPC methods/notifications, `WireEvent`, interactions) and the `applyEvent` timeline reducer shared by server and browser
 - `apps/cli` — `openharness` CLI (`pnpm oh <command>`); `src/web/` is the web server (`server.ts` HTTP + WS + auth, `hub.ts` live sessions and interactions, `wire.ts` event mapping); `apps/cli/test` holds replay and web-server tests
 - `apps/app` — Electron shell (`main.mjs`) that spawns `openharness web --port 0` with the system Node and loads its tokenised URL; `pnpm desktop`. If launched from an Electron-based terminal, unset `ELECTRON_RUN_AS_NODE` first
@@ -38,6 +39,9 @@ On Windows use PowerShell; `bash` may point to an unusable WSL.
 - Keep the request prefix stable: never change the system prompt or tool list within a session; append dynamic context at the end.
 - Every assistant `tool_use` must get exactly one `tool_result`, including on cancel or error.
 - Permission checks fail closed.
+- Sensitive actions (pay, trade, transfer, send as the user, account changes, irreversible deletes) go through a `kind: 'sensitive'` permission request: always asked, never remembered, denied above `spendLimit`. Browser / desktop actions whose summary matches `SENSITIVE_ACTION` are treated the same; keep MCP summaries including the input.
+- File tools declare `kind: 'write'` paths so `beforeWrite` checkpoints them (`~/.openharness/checkpoints/<session>/<turn>`); restoring appends a system note so the model re-reads the files.
+- Settings pages that keep local state call `callRpc` (`apps/web/src/store.ts`). In PowerShell patches, Chinese curly quotes end double-quoted strings: use the edit tool or single-quoted here-strings for JSX with Chinese text.
 - `run_code` programs run in a `node --permission` child (read access to the runner file only); keep every side effect behind `agent.callTool` so approvals apply.
 - The web RPC socket must stay token- and Origin-checked; never expose agent control without both.
 - History and live updates must render through the same `applyEvent` reducer: add new UI-visible events to `WireEvent`, `toWire` and `snapshotEvents` together.
