@@ -39,7 +39,8 @@ function toRows(items: TimelineItem[]): Row[] {
 
 export function Timeline({ items, running, onRegenerate, children }: { items: TimelineItem[]; running: boolean; onRegenerate: () => void; children?: React.ReactNode }) {
   const scrollRef = useRef<HTMLDivElement>(null)
-  const [stick, setStick] = useState(true)
+  const listRef = useRef<HTMLDivElement>(null)
+  const following = useRef(true)
   const rows = useMemo(() => toRows(items), [items])
   const lastAssistant = useMemo(() => items.findLast((i) => i.kind === 'assistant')?.id, [items])
 
@@ -49,38 +50,89 @@ export function Timeline({ items, running, onRegenerate, children }: { items: Ti
     getScrollElement: () => scrollRef.current,
     estimateSize: () => 80,
     overscan: 8,
+    scrollMargin: listRef.current?.offsetTop ?? 0,
     getItemKey: (index) => rows[index]!.key,
   })
+  const totalSize = virtualizer.getTotalSize()
 
-  // Follow new output while the user is at the bottom; stop following when they scroll up.
+  // Follow new output only while the user is at the bottom. Any scroll we did not cause
+  // (wheel, scrollbar drag, keys, touch) that leaves the bottom stops following; returning resumes it.
+  const autoTop = useRef(-1)
   useLayoutEffect(() => {
     const el = scrollRef.current
-    if (stick && el) el.scrollTop = el.scrollHeight
-  })
+    if (!following.current || !el) return
+    el.scrollTop = el.scrollHeight
+    autoTop.current = el.scrollTop
+  }, [totalSize, items, children])
   useEffect(() => {
     const el = scrollRef.current
     if (!el) return
-    const onScroll = () => setStick(el.scrollHeight - el.scrollTop - el.clientHeight < 80)
+    const onScroll = () => {
+      if (el.scrollHeight - el.scrollTop - el.clientHeight < 24) following.current = true
+      else if (Math.abs(el.scrollTop - autoTop.current) > 2) following.current = false
+    }
+    const onWheel = (event: WheelEvent) => {
+      if (event.deltaY < 0) following.current = false
+    }
     el.addEventListener('scroll', onScroll, { passive: true })
-    return () => el.removeEventListener('scroll', onScroll)
+    el.addEventListener('wheel', onWheel, { passive: true })
+    return () => {
+      el.removeEventListener('scroll', onScroll)
+      el.removeEventListener('wheel', onWheel)
+    }
   }, [])
 
+  const margin = virtualizer.options.scrollMargin
+  const visible = virtualizer.getVirtualItems()
+  // Navigator: one tick per user message; the active one is the last that starts above the viewport's upper third.
+  const turns = useMemo(
+    () =>
+      rows.flatMap((row, index) => ('item' in row && row.item.kind === 'user' && !row.item.steer ? [{ index, text: row.item.text }] : [])),
+    [rows],
+  )
+  const anchor = (scrollRef.current?.scrollTop ?? 0) + (scrollRef.current?.clientHeight ?? 0) / 3
+  const active = turns.findLast((turn) => (virtualizer.measurementsCache[turn.index]?.start ?? Infinity) <= anchor)?.index
+  const jump = (index: number) => {
+    following.current = false
+    virtualizer.scrollToIndex(index, { align: 'start' })
+  }
+
   return (
-    <div ref={scrollRef} className={styles.scroller}>
-      <div className={styles.column}>
-        <div style={{ height: virtualizer.getTotalSize(), position: 'relative' }}>
-          {virtualizer.getVirtualItems().map((virtual) => {
-            const row = rows[virtual.index]!
-            return (
-              <div key={virtual.key} data-index={virtual.index} ref={virtualizer.measureElement} className={styles.row} style={{ transform: `translateY(${virtual.start}px)` }}>
-                {'group' in row ? <ToolGroup tools={row.group} /> : <Item item={row.item} canRegenerate={!running && row.item.id === lastAssistant} onRegenerate={onRegenerate} />}
-              </div>
-            )
-          })}
+    <div className={styles.timelineWrap}>
+      <div ref={scrollRef} className={styles.scroller} tabIndex={-1}>
+        <div className={styles.column}>
+          <div ref={listRef} style={{ height: totalSize, position: 'relative' }}>
+            {visible.map((virtual) => {
+              const row = rows[virtual.index]!
+              return (
+                <div key={virtual.key} data-index={virtual.index} ref={virtualizer.measureElement} className={styles.row} style={{ transform: `translateY(${virtual.start - margin}px)` }}>
+                  {'group' in row ? <ToolGroup tools={row.group} /> : <Item item={row.item} canRegenerate={!running && row.item.id === lastAssistant} onRegenerate={onRegenerate} />}
+                </div>
+              )
+            })}
+          </div>
+          {children}
         </div>
-        {children}
       </div>
+      {turns.length > 1 && <Navigator turns={turns} rows={rows} active={active} onJump={jump} />}
     </div>
+  )
+}
+
+function Navigator({ turns, rows, active, onJump }: { turns: Array<{ index: number; text: string }>; rows: Row[]; active: number | undefined; onJump: (index: number) => void }) {
+  return (
+    <nav className={styles.navigator} aria-label="对话导航">
+      {turns.map((turn, i) => {
+        // Tick length hints at how much happened in that turn.
+        const span = (turns[i + 1]?.index ?? rows.length) - turn.index
+        return (
+          <button type="button" key={turn.index} className={clsx(styles.tick, turn.index === active && styles.tickActive)} onClick={() => onJump(turn.index)}>
+            <span className={styles.tickLine} style={{ width: `${Math.min(18, 8 + span)}px` }} />
+            <span className={styles.tickPreview}>{turn.text.length > 80 ? `${turn.text.slice(0, 80)}…` : turn.text}</span>
+          </button>
+        )
+      })}
+    </nav>
   )
 }
 
