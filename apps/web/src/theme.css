@@ -1,30 +1,63 @@
+/*
+ * Design system. Glass is reserved for chrome that floats above content (sidebar, composer,
+ * menus, panels); reading surfaces stay near-opaque. Glass needs something to refract, so the
+ * page sits on a soft, slowly drifting colour field. light-dark() follows the manual theme
+ * switch via color-scheme on <html> (see settings.ts); keep build.cssTarget modern so it is not lowered.
+ */
 :root {
   color-scheme: light dark;
-  --bg: light-dark(#f7f7f8, #0f1115);
-  --surface: light-dark(#ffffff, #171a21);
-  --surface-2: light-dark(#f1f2f4, #1e222b);
-  --surface-3: light-dark(#e7e9ed, #272c37);
-  --border: light-dark(#e3e5e9, #2a2f3a);
-  --border-strong: light-dark(#cdd1d8, #3a4150);
-  --text: light-dark(#1c1f24, #e6e8ec);
-  --text-muted: light-dark(#6b717c, #9aa2b1);
-  --text-faint: light-dark(#9aa0aa, #6b7383);
-  --accent: light-dark(#4f6bed, #7b93ff);
-  --accent-soft: light-dark(#eef1fe, #1e2547);
+
+  /* Page and surfaces */
+  --bg: light-dark(#eceef3, #0a0b10);
+  --canvas: light-dark(rgb(255 255 255 / 76%), rgb(18 20 27 / 78%));
+  --glass: light-dark(rgb(255 255 255 / 58%), rgb(30 33 44 / 52%));
+  --glass-strong: light-dark(rgb(255 255 255 / 84%), rgb(34 37 49 / 82%));
+  --glass-hover: light-dark(rgb(255 255 255 / 70%), rgb(255 255 255 / 6%));
+  --glass-border: light-dark(rgb(255 255 255 / 75%), rgb(255 255 255 / 9%));
+  --glass-edge: light-dark(rgb(16 24 40 / 7%), rgb(0 0 0 / 55%));
+  --glass-highlight: inset 0 1px 0 light-dark(rgb(255 255 255 / 95%), rgb(255 255 255 / 7%));
+  --blur: blur(30px) saturate(1.9);
+  --surface: light-dark(#ffffff, #171922);
+  --surface-2: light-dark(rgb(16 24 40 / 4.5%), rgb(255 255 255 / 5%));
+  --surface-3: light-dark(rgb(16 24 40 / 8%), rgb(255 255 255 / 9%));
+  --border: light-dark(rgb(16 24 40 / 8%), rgb(255 255 255 / 8%));
+  --border-strong: light-dark(rgb(16 24 40 / 14%), rgb(255 255 255 / 14%));
+
+  /* Text */
+  --text: light-dark(#14161c, #eceef3);
+  --text-muted: light-dark(#5d6372, #a2a8b6);
+  --text-faint: light-dark(#949aa8, #6c7282);
+
+  /* Colour */
+  --accent: light-dark(#4a5cf0, #8d9cff);
+  --accent-soft: light-dark(rgb(74 92 240 / 9%), rgb(141 156 255 / 13%));
   --accent-text: #ffffff;
-  --success: light-dark(#1f9d55, #4cc38a);
-  --warning: light-dark(#b7791f, #e3b341);
-  --warning-soft: light-dark(#fdf6e7, #2b2416);
-  --danger: light-dark(#d64545, #f07178);
-  --danger-soft: light-dark(#fdeeee, #2e1a1d);
-  --plan: light-dark(#8b5cf6, #b197fc);
-  --plan-soft: light-dark(#f4effe, #241c3a);
-  --code-bg: light-dark(#f6f8fa, #12151b);
-  --shadow: light-dark(0 1px 3px rgb(0 0 0 / 8%), 0 1px 3px rgb(0 0 0 / 40%));
-  --shadow-lg: light-dark(0 8px 30px rgb(0 0 0 / 12%), 0 8px 30px rgb(0 0 0 / 50%));
-  --font-sans: system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif;
-  --font-mono: ui-monospace, 'Cascadia Code', 'JetBrains Mono', Consolas, 'Courier New', monospace;
-  --radius: 10px;
+  --success: light-dark(#17935a, #4cc38a);
+  --warning: light-dark(#b26b00, #f0b845);
+  --warning-soft: light-dark(rgb(178 107 0 / 9%), rgb(240 184 69 / 12%));
+  --danger: light-dark(#d23f4a, #f27a82);
+  --danger-soft: light-dark(rgb(210 63 74 / 8%), rgb(242 122 130 / 12%));
+  --plan: light-dark(#7c4ddf, #b69bff);
+  --plan-soft: light-dark(rgb(124 77 223 / 9%), rgb(182 155 255 / 13%));
+  --code-bg: light-dark(rgb(16 24 40 / 3.5%), rgb(0 0 0 / 28%));
+
+  /* Depth */
+  --shadow: light-dark(0 1px 2px rgb(16 24 40 / 6%), 0 1px 2px rgb(0 0 0 / 40%));
+  --shadow-float: light-dark(
+    0 1px 1px rgb(16 24 40 / 4%),
+    0 10px 30px -8px rgb(16 24 40 / 14%),
+    0 30px 70px -20px rgb(16 24 40 / 18%)
+  );
+  --shadow-lg: light-dark(0 12px 40px -8px rgb(16 24 40 / 22%), 0 16px 48px -8px rgb(0 0 0 / 65%));
+
+  /* Shape and type */
+  --r-lg: 18px;
+  --r-md: 12px;
+  --r-sm: 8px;
+  --radius: 12px;
+  --font-sans: 'Segoe UI Variable Text', 'Segoe UI', -apple-system, 'PingFang SC', 'HarmonyOS Sans SC', 'Microsoft YaHei UI', 'Microsoft YaHei', system-ui, sans-serif;
+  --font-mono: 'Cascadia Code', 'JetBrains Mono', ui-monospace, Consolas, monospace;
+  --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 
 * {
@@ -43,7 +76,46 @@ body {
   color: var(--text);
   font-family: var(--font-sans);
   font-size: var(--font-size, 14px);
+  line-height: 1.6;
   -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+  overflow: hidden;
+}
+
+/* The colour field behind the glass: a few large, very soft blobs that drift slowly. */
+body::before {
+  content: '';
+  position: fixed;
+  inset: -20%;
+  z-index: -1;
+  pointer-events: none;
+  background:
+    radial-gradient(38% 42% at 18% 22%, light-dark(rgb(112 138 255 / 55%), rgb(70 84 220 / 30%)), transparent 70%),
+    radial-gradient(34% 40% at 82% 18%, light-dark(rgb(190 150 255 / 50%), rgb(130 70 210 / 24%)), transparent 70%),
+    radial-gradient(40% 44% at 70% 86%, light-dark(rgb(255 180 150 / 45%), rgb(200 80 120 / 14%)), transparent 70%),
+    radial-gradient(36% 40% at 20% 84%, light-dark(rgb(120 215 205 / 42%), rgb(30 150 160 / 16%)), transparent 70%);
+  filter: blur(20px);
+  animation: drift 60s ease-in-out infinite alternate;
+}
+
+@keyframes drift {
+  to {
+    transform: translate3d(3%, -2%, 0) scale(1.06) rotate(4deg);
+  }
+}
+
+/* In the desktop app on Windows 11 the system acrylic replaces the colour field. */
+html.acrylic body {
+  background: transparent;
+}
+
+html.acrylic body::before {
+  display: none;
+}
+
+html.acrylic {
+  --canvas: light-dark(rgb(255 255 255 / 86%), rgb(20 22 29 / 86%));
+  --glass: light-dark(rgb(255 255 255 / 40%), rgb(30 33 44 / 38%));
 }
 
 button,
@@ -60,12 +132,16 @@ button {
 
 button:disabled {
   cursor: not-allowed;
-  opacity: 0.5;
+  opacity: 0.45;
 }
 
 :focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 1px;
+  outline: 2px solid color-mix(in srgb, var(--accent) 70%, transparent);
+  outline-offset: 2px;
+}
+
+::selection {
+  background: color-mix(in srgb, var(--accent) 24%, transparent);
 }
 
 ::-webkit-scrollbar {
@@ -76,12 +152,105 @@ button:disabled {
 ::-webkit-scrollbar-thumb {
   background: var(--surface-3);
   border-radius: 10px;
-  border: 2px solid transparent;
+  border: 3px solid transparent;
   background-clip: padding-box;
 }
 
+::-webkit-scrollbar-thumb:hover {
+  background-color: var(--border-strong);
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+/* Shared glass material for floating chrome. */
+.glass {
+  background: var(--glass);
+  backdrop-filter: var(--blur);
+  border: 1px solid var(--glass-border);
+  box-shadow:
+    var(--glass-highlight),
+    0 0 0 0.5px var(--glass-edge),
+    var(--shadow-float);
+}
+
+/* Radix popovers / menus share one floating style. */
+.floating {
+  background: var(--glass-strong);
+  backdrop-filter: var(--blur);
+  border: 1px solid var(--glass-border);
+  border-radius: 14px;
+  box-shadow:
+    var(--glass-highlight),
+    0 0 0 0.5px var(--glass-edge),
+    var(--shadow-lg);
+  padding: 6px;
+  min-width: 220px;
+  z-index: 60;
+  transform-origin: var(--radix-dropdown-menu-content-transform-origin, var(--radix-popover-content-transform-origin, center));
+  animation: pop 0.16s var(--ease);
+}
+
+@keyframes pop {
+  from {
+    opacity: 0;
+    transform: scale(0.96) translateY(-2px);
+  }
+}
+
+.menuItem {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 10px;
+  border-radius: 9px;
+  font-size: 13px;
+  color: var(--text);
+  outline: none;
+  cursor: default;
+  user-select: none;
+}
+
+.menuItem[data-highlighted] {
+  background: var(--surface-3);
+}
+
+.menuItem[data-disabled] {
+  opacity: 0.45;
+}
+
+.menuItem svg {
+  color: var(--text-muted);
+  flex: none;
+}
+
+.menuItem.danger,
+.menuItem.danger svg {
+  color: var(--danger);
+}
+
+.menuLabel {
+  padding: 6px 10px 4px;
+  font-size: 11.5px;
+  color: var(--text-faint);
+}
+
+.menuSeparator {
+  height: 1px;
+  margin: 5px 6px;
+  background: var(--border);
+}
+
+.menuHint {
+  margin-left: auto;
+  font-size: 11.5px;
+  color: var(--text-faint);
+}
+
 @media (prefers-reduced-motion: reduce) {
-  * {
+  *,
+  *::before {
     animation: none !important;
     transition: none !important;
   }

@@ -38,6 +38,8 @@ interface State {
   stats: Record<string, SessionStatsView>
   /** Composer text, so other parts of the UI (example cards) can prefill it. */
   draft: string
+  /** Settings for the next new session, chosen in the composer before the first message. */
+  nextSession: { cwd: string | undefined; mode: PermissionModeName; plan: boolean }
   error: string | undefined
 }
 
@@ -59,10 +61,18 @@ interface Actions {
   regenerate(): Promise<void>
   newSession(): void
   setDraft(text: string): void
+  setNextSession(patch: Partial<State['nextSession']>): void
+  pin(sessionId: string, pinned: boolean): Promise<void>
   dismissError(): void
 }
 
 let client: RpcClient | undefined
+
+/** Folder listing for the workspace picker (not part of the store state). */
+export function listDirs(path?: string) {
+  if (!client) return Promise.reject(new Error('未连接到服务'))
+  return client.call('fs/listDirs', path ? { path } : {})
+}
 
 export const useStore = create<State & Actions>()(
   immer((set, get) => {
@@ -134,6 +144,7 @@ export const useStore = create<State & Actions>()(
       pending: {},
       stats: {},
       draft: '',
+      nextSession: { cwd: undefined, mode: 'workspace-write', plan: false },
       error: undefined,
 
       start() {
@@ -194,7 +205,8 @@ export const useStore = create<State & Actions>()(
         let id = get().currentId
         try {
           if (!id) {
-            await get().create({})
+            const { cwd, mode, plan } = get().nextSession
+            await get().create({ ...(cwd ? { cwd } : {}), mode, plan })
             id = get().currentId
           }
           if (id) await rpc().call('session/send', { sessionId: id, text })
@@ -287,6 +299,21 @@ export const useStore = create<State & Actions>()(
 
       setDraft(text) {
         set({ draft: text })
+      },
+
+      setNextSession(patch) {
+        set((s) => {
+          Object.assign(s.nextSession, patch)
+        })
+      },
+
+      async pin(sessionId, pinned) {
+        try {
+          await rpc().call('session/pin', { sessionId, pinned })
+          await get().refreshSessions()
+        } catch (error) {
+          fail(error)
+        }
       },
 
       dismissError() {

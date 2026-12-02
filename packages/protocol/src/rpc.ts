@@ -5,6 +5,7 @@ import type {
   PermissionModeName,
   ServerInfo,
   SessionOpened,
+  DirListing,
   SessionStatsView,
   SessionStatus,
   SessionSummaryView,
@@ -32,6 +33,9 @@ export interface Methods {
   /** Deletes the session log (and its subagent logs). Refused while the session is running. */
   'session/delete': { params: { sessionId: string }; result: { deleted: boolean } }
   'session/stats': { params: { sessionId: string }; result: SessionStatsView }
+  'session/pin': { params: { sessionId: string; pinned: boolean }; result: { pinned: boolean } }
+  /** Lists sub-directories (names only) for the workspace picker. */
+  'fs/listDirs': { params: { path?: string }; result: DirListing }
   'interaction/respond': { params: { requestId: string; response: InteractionResponse }; result: { accepted: boolean } }
 }
 

@@ -147,6 +147,13 @@ export class SessionHub {
     return { title: clean }
   }
 
+  async pin(sessionId: string, pinned: boolean): Promise<{ pinned: boolean }> {
+    const live = await this.#ensure(sessionId)
+    live.runtime.session.append({ type: 'session_pinned', pinned })
+    this.#broadcast('session/listChanged', {})
+    return { pinned }
+  }
+
   async delete(sessionId: string): Promise<{ deleted: boolean }> {
     const live = this.#live.get(sessionId)
     if (live?.runtime.agent.running) throw new HubError('会话正在执行，请先停止再删除', 'conflict')

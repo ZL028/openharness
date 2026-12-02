@@ -1,24 +1,12 @@
-import type { PermissionModeName, SessionSummaryView } from '@openharness/protocol'
+import type { SessionSummaryView } from '@openharness/protocol'
 import clsx from 'clsx'
-import { Check, MessageSquarePlus, PanelLeftClose, Pencil, Search, Trash2, X } from 'lucide-react'
-import { useMemo, useState } from 'react'
+import { Ellipsis, PanelLeftClose, Pencil, Pin, PinOff, Search, SquarePen, Trash2 } from 'lucide-react'
+import { AlertDialog, DropdownMenu } from 'radix-ui'
+import { useMemo, useRef, useState } from 'react'
 import { useSettings } from '../settings.ts'
 import { useStore } from '../store.ts'
 import styles from '../App.module.css'
-
-function relativeTime(iso: string): string {
-  const minutes = Math.round((Date.now() - new Date(iso).getTime()) / 60_000)
-  if (minutes < 1) return '刚刚'
-  if (minutes < 60) return `${minutes} 分钟前`
-  const hours = Math.round(minutes / 60)
-  if (hours < 24) return `${hours} 小时前`
-  return new Date(iso).toLocaleDateString('zh-CN')
-}
-
-function shortPath(path: string): string {
-  const parts = path.split(/[\\/]/).filter(Boolean)
-  return parts.length > 2 ? `…/${parts.slice(-2).join('/')}` : path
-}
+import { SettingsButton } from './Settings.tsx'
 
 function groupOf(iso: string): string {
   const day = new Date(iso)
@@ -35,15 +23,18 @@ export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
   const sessions = useStore((s) => s.sessions)
   const currentId = useStore((s) => s.currentId)
   const select = useStore((s) => s.select)
+  const newSession = useStore((s) => s.newSession)
   const toggleSidebar = useSettings((s) => s.toggleSidebar)
   const [query, setQuery] = useState('')
-  const [creating, setCreating] = useState(false)
 
   const groups = useMemo(() => {
     const q = query.trim().toLowerCase()
-    const filtered = q ? sessions.filter((s) => s.title.toLowerCase().includes(q) || s.cwd.toLowerCase().includes(q)) : sessions
+    const filtered = q ? sessions.filter((s) => s.title.toLowerCase().includes(q)) : sessions
     const map = new Map<string, SessionSummaryView[]>()
+    const pinned = filtered.filter((s) => s.pinned)
+    if (pinned.length) map.set('置顶', pinned)
     for (const s of filtered) {
+      if (s.pinned) continue
       const key = groupOf(s.updatedAt)
       map.set(key, [...(map.get(key) ?? []), s])
     }
@@ -51,24 +42,36 @@ export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
   }, [sessions, query])
 
   return (
-    <aside className={styles.sidebar}>
+    <aside className={clsx(styles.sidebar, 'glass')}>
       <div className={styles.brand}>
-        <span className={styles.logo}>OH</span> OpenHarness
+        <span className={styles.logo}>
+          <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true">
+            <path d="M6 5h3v14H6zM15 5h3v14h-3zM9 10.5h6v3H9z" fill="currentColor" />
+          </svg>
+        </span>
+        <span className={styles.brandName}>OpenHarness</span>
         <button type="button" className={styles.iconButton} onClick={toggleSidebar} title="收起侧栏">
           <PanelLeftClose size={16} />
         </button>
       </div>
-      <button type="button" className={styles.newButton} onClick={() => setCreating(true)}>
-        <MessageSquarePlus size={15} /> 新会话
+      <button
+        type="button"
+        className={styles.newButton}
+        onClick={() => {
+          newSession()
+          onNavigate?.()
+        }}
+      >
+        <SquarePen size={15} /> 新对话
       </button>
       <label className={styles.search}>
         <Search size={14} />
-        <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="搜索会话" />
+        <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="搜索" />
       </label>
       <div className={styles.sessionList}>
-        {groups.length === 0 && <div className={styles.empty}>{query ? '没有匹配的会话' : '还没有会话'}</div>}
+        {groups.length === 0 && <div className={styles.empty}>{query ? '没有匹配的对话' : '还没有对话'}</div>}
         {groups.map(([label, items]) => (
-          <div key={label}>
+          <section key={label}>
             <div className={styles.groupLabel}>{label}</div>
             {items.map((s) => (
               <SessionItem
@@ -81,19 +84,48 @@ export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
                 }}
               />
             ))}
-          </div>
+          </section>
         ))}
       </div>
-      {creating && <NewSessionDialog onClose={() => setCreating(false)} />}
+      <div className={styles.sidebarFooter}>
+        <SettingsButton />
+      </div>
     </aside>
+  )
+}
+
+/** Long titles scroll horizontally while hovered. */
+function MarqueeTitle({ text }: { text: string }) {
+  const box = useRef<HTMLSpanElement>(null)
+  const inner = useRef<HTMLSpanElement>(null)
+  const [shift, setShift] = useState(0)
+  return (
+    <span
+      ref={box}
+      className={styles.sessionTitle}
+      onMouseEnter={() => setShift(Math.max(0, (inner.current?.scrollWidth ?? 0) - (box.current?.clientWidth ?? 0)))}
+      onMouseLeave={() => setShift(0)}
+    >
+      <span
+        ref={inner}
+        className={clsx(styles.titleInner, shift > 0 && styles.marquee)}
+        style={shift > 0 ? ({ '--shift': `-${shift + 8}px`, '--duration': `${Math.max(3, shift / 28)}s` } as React.CSSProperties) : undefined}
+      >
+        {text}
+      </span>
+    </span>
   )
 }
 
 function SessionItem({ session, active, onSelect }: { session: SessionSummaryView; active: boolean; onSelect: () => void }) {
   const rename = useStore((s) => s.rename)
   const remove = useStore((s) => s.remove)
+  const pin = useStore((s) => s.pin)
   const [editing, setEditing] = useState(false)
   const [title, setTitle] = useState(session.title)
+  const [menuOpen, setMenuOpen] = useState(false)
+  const [confirming, setConfirming] = useState(false)
+  const label = session.title || '新对话'
 
   if (editing) {
     const save = () => {
@@ -102,114 +134,81 @@ function SessionItem({ session, active, onSelect }: { session: SessionSummaryVie
     }
     return (
       <div className={clsx(styles.sessionItem, styles.sessionActive)}>
-        <div className={styles.renameRow}>
-          <input
-            autoFocus
-            value={title}
-            onChange={(e) => setTitle(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter') save()
-              if (e.key === 'Escape') setEditing(false)
-            }}
-          />
-          <button type="button" className={styles.iconButton} onClick={save} title="保存">
-            <Check size={14} />
-          </button>
-          <button type="button" className={styles.iconButton} onClick={() => setEditing(false)} title="取消">
-            <X size={14} />
-          </button>
-        </div>
+        <input
+          className={styles.renameInput}
+          autoFocus
+          value={title}
+          onChange={(e) => setTitle(e.target.value)}
+          onBlur={save}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') save()
+            if (e.key === 'Escape') setEditing(false)
+          }}
+        />
       </div>
     )
   }
 
   return (
-    <div className={clsx(styles.sessionItem, active && styles.sessionActive)} role="button" tabIndex={0} onClick={onSelect} onKeyDown={(e) => e.key === 'Enter' && onSelect()}>
-      <span className={styles.sessionTitle}>
-        {session.running && <span className={styles.runningDot} />}
-        {session.title || '新会话'}
-      </span>
-      <span className={styles.sessionMeta}>
-        {shortPath(session.cwd)} · {relativeTime(session.updatedAt)}
-      </span>
-      <span className={styles.sessionActions}>
-        <button
-          type="button"
-          className={styles.iconButton}
-          title="重命名"
-          onClick={(e) => {
-            e.stopPropagation()
-            setTitle(session.title)
-            setEditing(true)
-          }}
-        >
-          <Pencil size={13} />
-        </button>
-        <button
-          type="button"
-          className={styles.iconButton}
-          title={session.running ? '执行中的会话不能删除' : '删除'}
-          disabled={session.running}
-          onClick={(e) => {
-            e.stopPropagation()
-            if (confirm(`删除会话「${session.title || '新会话'}」？会话记录会从本机删除，无法恢复。`)) void remove(session.id)
-          }}
-        >
-          <Trash2 size={13} />
-        </button>
-      </span>
-    </div>
-  )
-}
-
-function NewSessionDialog({ onClose }: { onClose: () => void }) {
-  const info = useStore((s) => s.info)
-  const create = useStore((s) => s.create)
-  const [cwd, setCwd] = useState(info?.defaultCwd ?? '')
-  const [mode, setMode] = useState<PermissionModeName>('workspace-write')
-  const [plan, setPlan] = useState(false)
-  const [busy, setBusy] = useState(false)
-
-  const submit = async (event: React.FormEvent) => {
-    event.preventDefault()
-    setBusy(true)
-    try {
-      await create({ cwd, mode, plan })
-      onClose()
-    } catch {
-      setBusy(false)
-    }
-  }
-
-  return (
-    <div className={styles.overlay} onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <form className={styles.dialog} role="dialog" aria-label="新会话" onSubmit={(e) => void submit(e)} onKeyDown={(e) => e.key === 'Escape' && onClose()}>
-        <h2>新会话</h2>
-        <label className={styles.field}>
-          工作目录
-          <input value={cwd} onChange={(e) => setCwd(e.target.value)} placeholder="D:\projects\demo" autoFocus />
-        </label>
-        <label className={styles.field}>
-          权限模式
-          <select value={mode} onChange={(e) => setMode(e.target.value as PermissionModeName)}>
-            <option value="read-only">只读（read-only）</option>
-            <option value="workspace-write">工作区可写（workspace-write）</option>
-            <option value="full-access">完全放开（full-access）</option>
-          </select>
-        </label>
-        <label className={styles.checkbox}>
-          <input type="checkbox" checked={plan} onChange={(e) => setPlan(e.target.checked)} />
-          以计划模式开始（先调研并提交计划，批准后再修改）
-        </label>
-        <div className={styles.dialogActions}>
-          <button type="button" onClick={onClose}>
-            取消
+    <div
+      className={clsx(styles.sessionItem, active && styles.sessionActive, menuOpen && styles.sessionMenuOpen)}
+      role="button"
+      tabIndex={0}
+      onClick={onSelect}
+      onKeyDown={(e) => e.key === 'Enter' && onSelect()}
+    >
+      {session.running && <span className={styles.runningDot} title="执行中" />}
+      <MarqueeTitle text={label} />
+      <DropdownMenu.Root open={menuOpen} onOpenChange={setMenuOpen}>
+        <DropdownMenu.Trigger asChild>
+          <button type="button" className={styles.moreButton} onClick={(e) => e.stopPropagation()} aria-label="更多操作">
+            <Ellipsis size={15} />
           </button>
-          <button type="submit" className={styles.primaryButton} disabled={busy}>
-            创建
-          </button>
-        </div>
-      </form>
+        </DropdownMenu.Trigger>
+        <DropdownMenu.Portal>
+          <DropdownMenu.Content className="floating" align="start" sideOffset={4} onClick={(e) => e.stopPropagation()}>
+            <DropdownMenu.Item className="menuItem" onSelect={() => void pin(session.id, !session.pinned)}>
+              {session.pinned ? <PinOff size={15} /> : <Pin size={15} />}
+              {session.pinned ? '取消置顶' : '置顶'}
+            </DropdownMenu.Item>
+            <DropdownMenu.Item
+              className="menuItem"
+              onSelect={() => {
+                setTitle(session.title)
+                setEditing(true)
+              }}
+            >
+              <Pencil size={15} /> 重命名
+            </DropdownMenu.Item>
+            <DropdownMenu.Separator className="menuSeparator" />
+            <DropdownMenu.Item className="menuItem danger" disabled={session.running} onSelect={() => setConfirming(true)}>
+              <Trash2 size={15} /> 删除
+              {session.running && <span className="menuHint">执行中</span>}
+            </DropdownMenu.Item>
+          </DropdownMenu.Content>
+        </DropdownMenu.Portal>
+      </DropdownMenu.Root>
+      <AlertDialog.Root open={confirming} onOpenChange={setConfirming}>
+        <AlertDialog.Portal>
+          <AlertDialog.Overlay className={styles.overlay} />
+          <AlertDialog.Content className={clsx(styles.dialog, 'floating')} onClick={(e) => e.stopPropagation()}>
+            <AlertDialog.Title className={styles.dialogTitle}>删除对话？</AlertDialog.Title>
+            <AlertDialog.Description className={styles.dialogText}>「{label}」的记录会从本机删除，无法恢复。</AlertDialog.Description>
+            <div className={styles.dialogActions}>
+              <AlertDialog.Cancel asChild>
+                <button type="button" className={styles.secondaryButton}>
+                  取消
+                </button>
+              </AlertDialog.Cancel>
+              <AlertDialog.Action asChild>
+                <button type="button" className={styles.dangerButton} onClick={() => void remove(session.id)}>
+                  删除
+                </button>
+              </AlertDialog.Action>
+            </div>
+          </AlertDialog.Content>
+        </AlertDialog.Portal>
+      </AlertDialog.Root>
     </div>
   )
 }

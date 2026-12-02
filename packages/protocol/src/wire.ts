@@ -52,6 +52,14 @@ export interface SessionSummaryView {
   createdAt: string
   updatedAt: string
   running: boolean
+  pinned: boolean
+}
+
+export interface DirListing {
+  /** Absolute path being listed; empty for the root view (drives / home). */
+  path: string
+  parent: string | null
+  dirs: Array<{ name: string; path: string }>
 }
 
 export type InteractionRequest =

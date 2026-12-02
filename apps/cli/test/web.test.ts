@@ -1,4 +1,4 @@
-import { mkdtempSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { ScriptedProvider } from '@openharness/llm'
@@ -143,8 +143,22 @@ describe('web server', () => {
     expect(await client.call('session/rename', { sessionId: opened.sessionId, title: '  我的  任务 ' })).toEqual({ title: '我的 任务' })
     expect((await client.call('session/list', {})).find((s) => s.id === opened.sessionId)?.title).toBe('我的 任务')
     expect(await client.call('session/stats', { sessionId: opened.sessionId })).toMatchObject({ turns: 0, toolCalls: 0, costUsd: 0 })
+    await client.call('session/pin', { sessionId: opened.sessionId, pinned: true })
+    expect((await client.call('session/list', {})).find((s) => s.id === opened.sessionId)?.pinned).toBe(true)
     expect(await client.call('session/delete', { sessionId: opened.sessionId })).toEqual({ deleted: true })
     expect((await client.call('session/list', {})).some((s) => s.id === opened.sessionId)).toBe(false)
+    client.close()
+  })
+
+  it('lists folders (not files) for the workspace picker', async () => {
+    mkdirSync(join(workspace, 'picker', 'sub'), { recursive: true })
+    writeFileSync(join(workspace, 'picker', 'file.txt'), 'x')
+    const client = await TestClient.connect(rpcUrl())
+    const listing = await client.call('fs/listDirs', { path: join(workspace, 'picker') })
+    expect(listing.dirs.map((d) => d.name)).toEqual(['sub'])
+    expect(listing.parent).toBe(workspace)
+    expect((await client.call('fs/listDirs', {})).dirs.length).toBeGreaterThan(0)
+    await expect(client.call('fs/listDirs', { path: join(workspace, 'picker', 'file.txt') })).rejects.toThrow()
     client.close()
   })
 

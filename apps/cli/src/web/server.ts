@@ -7,6 +7,7 @@ import { RpcErrorCode, UNAUTHORIZED_CLOSE_CODE, type MethodName, type Methods, t
 import { WebSocket, WebSocketServer } from 'ws'
 import { z } from 'zod'
 import type { RunConfig } from '../config.ts'
+import { listDirs } from './dirs.ts'
 import { HubError, SessionHub } from './hub.ts'
 
 export interface WebServerOptions {
@@ -57,6 +58,8 @@ const paramSchemas: { [M in MethodName]: z.ZodType<Methods[M]['params']> } = {
   'session/rename': z.object({ sessionId, title: z.string().min(1).max(200) }),
   'session/delete': z.object({ sessionId }),
   'session/stats': z.object({ sessionId }),
+  'session/pin': z.object({ sessionId, pinned: z.boolean() }),
+  'fs/listDirs': z.object({ path: z.string().max(4096).optional() }),
   'interaction/respond': z.object({
     requestId: z.string(),
     response: z.discriminatedUnion('kind', [
@@ -150,6 +153,14 @@ export async function startWebServer(options: WebServerOptions): Promise<WebServ
         return hub.delete(p.sessionId)
       case 'session/stats':
         return hub.stats(p.sessionId)
+      case 'session/pin':
+        return hub.pin(p.sessionId, (params as Methods['session/pin']['params']).pinned)
+      case 'fs/listDirs':
+        try {
+          return listDirs((params as Methods['fs/listDirs']['params']).path)
+        } catch (error) {
+          throw new HubError(error instanceof Error ? error.message : String(error), 'invalid')
+        }
       case 'interaction/respond': {
         const { requestId, response } = params as Methods['interaction/respond']['params']
         return hub.respond(requestId, response)

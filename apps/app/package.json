@@ -25,6 +25,7 @@
     },
     "files": [
       "main.mjs",
+      "preload.cjs",
       "package.json"
     ],
     "extraResources": [

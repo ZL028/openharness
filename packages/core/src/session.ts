@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto'
-import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs'
+import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { SESSION_FORMAT_VERSION, type SessionEvent, type SessionEventBody, type SessionEventOf } from './events.ts'
 
@@ -26,6 +26,19 @@ export interface SessionSummary {
   createdAt: string
   updatedAt: string
   title: string
+  pinned: boolean
+}
+
+const ACTIVITY = new Set<SessionEvent['type']>(['user_message', 'assistant_message', 'tool_result', 'turn_end'])
+
+/** Last conversational activity, so merely opening or renaming a session does not reorder the list. */
+export function sessionUpdatedAt(events: readonly SessionEvent[], fallback: string): string {
+  return events.findLast((event) => ACTIVITY.has(event.type))?.ts ?? fallback
+}
+
+export function sessionPinned(events: readonly SessionEvent[]): boolean {
+  const last = events.findLast((event) => event.type === 'session_pinned')
+  return last?.type === 'session_pinned' && last.pinned
 }
 
 export class Session {
@@ -140,8 +153,9 @@ export class JsonlSessionStore implements SessionStore {
           id,
           cwd: meta.cwd,
           createdAt: meta.createdAt,
-          updatedAt: statSync(this.path(id)).mtime.toISOString(),
+          updatedAt: sessionUpdatedAt(events, meta.createdAt),
           title: sessionTitle(events),
+          pinned: sessionPinned(events),
         })
       } catch {
         // skip unreadable sessions
@@ -187,7 +201,7 @@ export class MemorySessionStore implements SessionStore {
   list(): SessionSummary[] {
     return [...this.sessions.entries()].map(([id, events]) => {
       const meta = events[0] as SessionEventOf<'session_meta'>
-      return { id, cwd: meta.cwd, createdAt: meta.createdAt, updatedAt: events.at(-1)?.ts ?? meta.createdAt, title: '' }
+      return { id, cwd: meta.cwd, createdAt: meta.createdAt, updatedAt: sessionUpdatedAt(events, meta.createdAt), title: sessionTitle(events), pinned: sessionPinned(events) }
     })
   }
 }

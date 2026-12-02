@@ -3,12 +3,13 @@
 // window. The UI is the same as `openharness web`; nothing is duplicated.
 import { spawn } from 'node:child_process'
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
-import { homedir } from 'node:os'
+import { homedir, release } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { app, BrowserWindow, dialog, Menu, shell } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, Menu, shell } from 'electron'
 
-const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..')
+const here = dirname(fileURLToPath(import.meta.url))
+const root = join(here, '..', '..')
 const cli = join(root, 'apps', 'cli', 'src', 'bin.ts')
 const tsx = join(root, 'node_modules', 'tsx', 'dist', 'cli.mjs')
 let server
@@ -82,6 +83,18 @@ function startServer() {
   })
 }
 
+// Windows 11 22H2+ (build 22621) supports the acrylic backdrop material.
+const acrylic = process.platform === 'win32' && Number(release().split('.')[2] ?? 0) >= 22621
+
+ipcMain.handle('oh:pick-folder', async (event, defaultPath) => {
+  // Only the local app page may ask for the picker.
+  if (!origin || new URL(event.senderFrame?.url ?? 'about:blank').origin !== origin) return null
+  const win = BrowserWindow.fromWebContents(event.sender)
+  const options = { title: '选择工作区', properties: ['openDirectory'], ...(typeof defaultPath === 'string' ? { defaultPath } : {}) }
+  const result = win ? await dialog.showOpenDialog(win, options) : await dialog.showOpenDialog(options)
+  return result.canceled ? null : (result.filePaths[0] ?? null)
+})
+
 function createWindow(url) {
   origin = new URL(url).origin
   const win = new BrowserWindow({
@@ -90,9 +103,16 @@ function createWindow(url) {
     minWidth: 900,
     minHeight: 600,
     title: 'OpenHarness',
-    backgroundColor: '#0f1115',
+    backgroundColor: acrylic ? '#00000000' : '#0f1115',
+    ...(acrylic ? { backgroundMaterial: 'acrylic' } : {}),
     autoHideMenuBar: true,
-    webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true },
+    webPreferences: {
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+      preload: join(here, 'preload.cjs'),
+      additionalArguments: acrylic ? ['--oh-acrylic'] : [],
+    },
   })
   // Only the local server may load in the app window; everything else opens in the system browser.
   win.webContents.setWindowOpenHandler(({ url: target }) => {
