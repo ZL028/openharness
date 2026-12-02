@@ -2231,3 +2231,60 @@
   font-style: normal;
   font-weight: 500;
 }
+
+.noticeStack {
+  position: fixed;
+  top: 16px;
+  right: 18px;
+  z-index: 70;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 320px;
+  pointer-events: none;
+}
+
+.notice {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 10px 10px 14px;
+  border-radius: 16px;
+  background: linear-gradient(180deg, var(--glass-sheen), transparent 35%), var(--glass-strong);
+  backdrop-filter: var(--blur);
+  border: 1px solid var(--glass-border);
+  box-shadow: var(--glass-highlight), var(--shadow-lg, var(--shadow));
+  pointer-events: auto;
+}
+
+.noticeIcon {
+  margin-top: 3px;
+  flex: none;
+  color: var(--accent);
+}
+
+.noticeBody {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  padding: 0;
+  border: none;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.noticeBody strong {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.noticeBody span {
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--text-muted);
+}

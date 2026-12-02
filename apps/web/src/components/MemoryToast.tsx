@@ -1,4 +1,4 @@
-import { Brain, X } from 'lucide-react'
+import { Bell, Brain, X } from 'lucide-react'
 import { AnimatePresence, motion } from 'motion/react'
 import { useEffect } from 'react'
 import { useStore } from '../store.ts'
@@ -56,5 +56,50 @@ export function MemoryToast() {
         </motion.div>
       )}
     </AnimatePresence>
+  )
+}
+
+/** Notifications (notify_user, reminders, scheduled tasks): a small stack at the top right. */
+export function NoticeStack() {
+  const notices = useStore((s) => s.notices)
+  const { dismissNotice, select } = useStore.getState()
+  useEffect(() => {
+    if (!notices.length) return
+    const oldest = notices[0]!
+    const timer = setTimeout(() => dismissNotice(oldest.id), 12_000)
+    return () => clearTimeout(timer)
+  }, [notices, dismissNotice])
+  return (
+    <div className={styles.noticeStack} role="status">
+      <AnimatePresence initial={false}>
+        {notices.map((n) => (
+          <motion.div
+            key={n.id}
+            layout
+            className={styles.notice}
+            initial={{ opacity: 0, y: -10, scale: 0.98 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, x: 24 }}
+            transition={{ type: 'spring', stiffness: 420, damping: 34 }}
+          >
+            <Bell size={14} className={styles.noticeIcon} />
+            <button
+              type="button"
+              className={styles.noticeBody}
+              onClick={() => {
+                dismissNotice(n.id)
+                if (n.sessionId) void select(n.sessionId)
+              }}
+            >
+              <strong>{n.title}</strong>
+              <span>{n.body}</span>
+            </button>
+            <button type="button" className={styles.iconButton} onClick={() => dismissNotice(n.id)} aria-label="关闭">
+              <X size={13} />
+            </button>
+          </motion.div>
+        ))}
+      </AnimatePresence>
+    </div>
   )
 }

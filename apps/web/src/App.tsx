@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from 'react'
 import styles from './App.module.css'
 import { Composer } from './components/Composer.tsx'
 import { ActionSheet } from './components/InteractionCard.tsx'
-import { MemoryToast } from './components/MemoryToast.tsx'
+import { MemoryToast, NoticeStack } from './components/MemoryToast.tsx'
 import { SettingsDialog } from './components/SettingsDialog.tsx'
 import { useAttention } from './components/PendingBar.tsx'
 import { SidePanel, type PanelTab } from './components/SidePanel.tsx'
@@ -88,6 +88,7 @@ export function App() {
       {session && panelOpen && <SidePanel tab={tab} onTab={setTab} />}
       <SettingsDialog />
       <MemoryToast />
+      <NoticeStack />
     </div>
   )
 }

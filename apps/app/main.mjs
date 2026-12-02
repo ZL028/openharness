@@ -6,7 +6,7 @@ import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
 import { homedir, release } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, shell } from 'electron'
+import { app, BrowserWindow, dialog, globalShortcut, ipcMain, Menu, nativeImage, nativeTheme, shell, Tray } from 'electron'
 
 const here = dirname(fileURLToPath(import.meta.url))
 const root = join(here, '..', '..')
@@ -14,6 +14,9 @@ const cli = join(root, 'apps', 'cli', 'src', 'bin.ts')
 const tsx = join(root, 'node_modules', 'tsx', 'dist', 'cli.mjs')
 let server
 let origin = ''
+let mainWindow
+let tray
+let quitting = false
 
 if (!app.requestSingleInstanceLock()) app.quit()
 
@@ -130,12 +133,63 @@ function createWindow(url) {
       void shell.openExternal(target)
     }
   })
+  mainWindow = win
+  // Closing hides to the tray so reminders and scheduled tasks keep running; quit from the tray menu.
+  win.on('close', (event) => {
+    if (quitting) return
+    event.preventDefault()
+    win.hide()
+  })
   void win.loadURL(url)
+  createTray()
+  registerShortcut()
+}
+
+function showWindow() {
+  if (!mainWindow) return
+  if (mainWindow.isMinimized()) mainWindow.restore()
+  mainWindow.show()
+  mainWindow.focus()
+}
+
+/** A 16 px dot drawn in code, so no icon file has to ship. */
+function trayIcon() {
+  const size = 16
+  const pixels = Buffer.alloc(size * size * 4)
+  for (let y = 0; y < size; y++)
+    for (let x = 0; x < size; x++) {
+      const d = Math.hypot(x - 7.5, y - 7.5)
+      const alpha = d < 6 ? 255 : d < 7 ? Math.round((7 - d) * 255) : 0
+      // BGRA: a light ring with a hollow centre, readable on dark and light taskbars.
+      const hollow = d > 2.4 && d < 4.2
+      pixels.set([235, 235, 235, hollow ? Math.round(alpha * 0.15) : alpha], (y * size + x) * 4)
+    }
+  return nativeImage.createFromBitmap(pixels, { width: size, height: size })
+}
+
+function createTray() {
+  if (tray) return
+  tray = new Tray(trayIcon())
+  tray.setToolTip('OpenHarness')
+  tray.setContextMenu(
+    Menu.buildFromTemplate([
+      { label: '打开 OpenHarness', click: showWindow },
+      { type: 'separator' },
+      { label: '退出', click: () => { quitting = true; app.quit() } },
+    ]),
+  )
+  tray.on('click', showWindow)
+}
+
+/** Alt+Space shows or hides the window from anywhere; falls back when another app (e.g. PowerToys Run) owns it. */
+function registerShortcut() {
+  const toggle = () => (mainWindow?.isVisible() && mainWindow.isFocused() ? mainWindow.hide() : showWindow())
+  for (const accelerator of ['Alt+Space', 'Alt+Shift+Space']) if (globalShortcut.register(accelerator, toggle)) return
 }
 
 app.on('web-contents-created', (_event, contents) => {
-  // Deny everything except location for the local app page (the assistant's get_location asks the user first).
-  const allowed = (permission, url) => permission === 'geolocation' && !!origin && safeOrigin(url) === origin
+  // Deny everything except location and notifications for the local app page (the assistant's get_location asks the user first).
+  const allowed = (permission, url) => (permission === 'geolocation' || permission === 'notifications') && !!origin && safeOrigin(url) === origin
   contents.session.setPermissionRequestHandler((_wc, permission, callback, details) => callback(allowed(permission, details.requestingUrl)))
   contents.session.setPermissionCheckHandler((_wc, permission, requestingOrigin) => allowed(permission, requestingOrigin))
 })
@@ -152,9 +206,15 @@ app.whenReady().then(async () => {
   }
 })
 
-app.on('second-instance', () => BrowserWindow.getAllWindows()[0]?.focus())
-app.on('window-all-closed', () => app.quit())
-app.on('before-quit', () => server?.kill())
+app.on('second-instance', showWindow)
+app.on('window-all-closed', () => {
+  if (quitting) app.quit()
+})
+app.on('before-quit', () => {
+  quitting = true
+  server?.kill()
+})
+app.on('will-quit', () => globalShortcut.unregisterAll())
 
 function safeOrigin(url) {
   try {

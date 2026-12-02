@@ -93,3 +93,27 @@ describe('location', () => {
     expect(ip).toContain('IP estimate')
   })
 })
+
+describe('schedules', () => {
+  it('adds, fires once or repeatedly, cancels, and notifies', async () => {
+    const { mkdtempSync } = await import('node:fs')
+    const { tmpdir } = await import('node:os')
+    const { join } = await import('node:path')
+    const { ScheduleStore, scheduleTools } = await import('../src/index.ts')
+    const store = new ScheduleStore(join(mkdtempSync(join(tmpdir(), 'oh-sched-')), 'schedules.json'))
+    const notices: Array<{ title: string; body: string }> = []
+    const tools = scheduleTools(store, (n) => notices.push(n))
+    expect(await run(tools, 'schedule_add', { kind: 'reminder', title: '出发去机场', at: '2026-12-04T08:00:00+08:00' })).toContain('Scheduled')
+    expect(await run(tools, 'schedule_add', { kind: 'task', title: '酒店降价监控', at: '2026-12-04T08:00:00+08:00', every: 360, prompt: '查全季春熙路价格，低于 400 就 notify_user' })).toContain('every 360 min')
+    expect(await run(tools, 'schedule_add', { kind: 'task', title: '空任务', at: '2026-12-04T08:00:00+08:00' })).toContain('needs a prompt')
+    expect(store.takeDue(new Date('2026-12-04T07:59:00+08:00'))).toHaveLength(0)
+    expect(store.takeDue(new Date('2026-12-04T08:00:30+08:00')).map((e) => e.title)).toEqual(['出发去机场', '酒店降价监控'])
+    expect(store.takeDue(new Date('2026-12-04T09:00:00+08:00'))).toHaveLength(0)
+    const watch = store.list().find((e) => e.kind === 'task')!
+    expect(watch).toMatchObject({ enabled: true, runs: 1, at: new Date('2026-12-04T14:00:00+08:00').toISOString() })
+    expect(store.list().find((e) => e.kind === 'reminder')).toMatchObject({ enabled: false, runs: 1 })
+    expect(await run(tools, 'schedule_cancel', { id: watch.id })).toContain('Cancelled')
+    await run(tools, 'notify_user', { title: '降价了', body: '全季春熙路 ¥388' })
+    expect(notices).toEqual([{ title: '降价了', body: '全季春熙路 ¥388' }])
+  })
+})

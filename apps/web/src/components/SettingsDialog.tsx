@@ -1,6 +1,6 @@
-import type { EffortName, MemoryView, ModelInfoView, ProtocolName, SkillView, ConnectorCatalogView, ConnectorView } from '@openharness/protocol'
+import type { EffortName, MemoryView, ModelInfoView, ProtocolName, SkillView, ConnectorCatalogView, ConnectorView, ScheduleView } from '@openharness/protocol'
 import clsx from 'clsx'
-import { Bell, BookOpen, Brain, Download, ExternalLink, KeyRound, Monitor, Moon, Palette, Pencil, Pin, PinOff, Plug, Plus, ShieldAlert, Sparkles, Sun, Trash2, X } from 'lucide-react'
+import { AlarmClock, Bell, BookOpen, Brain, Download, ExternalLink, KeyRound, Monitor, Moon, Palette, Pencil, Pin, PinOff, Plug, Plus, ShieldAlert, Sparkles, Sun, Trash2, X } from 'lucide-react'
 import { Dialog } from 'radix-ui'
 import { useEffect, useState } from 'react'
 import { create } from 'zustand'
@@ -8,7 +8,7 @@ import { useSettings, type FontSize, type ThemePreference } from '../settings.ts
 import { callRpc, searchConfig, useStore } from '../store.ts'
 import styles from '../App.module.css'
 
-type Tab = 'appearance' | 'models' | 'assistant' | 'skills' | 'connectors' | 'memory' | 'permissions'
+type Tab = 'appearance' | 'models' | 'assistant' | 'skills' | 'connectors' | 'reminders' | 'memory' | 'permissions'
 
 const useDialog = create<{ open: boolean; tab: Tab; provider: string | undefined }>(() => ({ open: false, tab: 'appearance', provider: undefined }))
 
@@ -22,6 +22,7 @@ const TABS: Array<[Tab, string, typeof Palette]> = [
   ['assistant', '助手', Sparkles],
   ['skills', '技能', BookOpen],
   ['connectors', '连接器', Plug],
+  ['reminders', '提醒', AlarmClock],
   ['memory', '记忆', Brain],
   ['permissions', '权限', ShieldAlert],
 ]
@@ -52,6 +53,7 @@ export function SettingsDialog() {
             {tab === 'assistant' && <AssistantPage />}
             {tab === 'skills' && <SkillsPage />}
             {tab === 'connectors' && <ConnectorsPage />}
+            {tab === 'reminders' && <RemindersPage />}
             {tab === 'memory' && <MemoryPage />}
             {tab === 'permissions' && <Permissions />}
           </div>
@@ -196,6 +198,54 @@ const KINDS: Array<[MemoryView['kind'], string]> = [
   ['fact', '事实与笔记'],
   ['project', '项目'],
 ]
+
+function RemindersPage() {
+  const [entries, setEntries] = useState<ScheduleView[]>([])
+  const [permission, setPermission] = useState(typeof Notification === 'undefined' ? 'unsupported' : Notification.permission)
+  const load = () => void callRpc('schedules/list', {}).then(setEntries).catch(() => undefined)
+  useEffect(load, [])
+  const active = entries.filter((e) => e.enabled)
+  const done = entries.filter((e) => !e.enabled)
+  const row = (e: ScheduleView) => (
+    <div key={e.id} className={styles.connectorRow}>
+      <span className={styles.rowLabel}>
+        {e.title}
+        <em className={styles.connectorBadge}>{e.kind === 'task' ? '定时任务' : '提醒'}</em>
+        <small>
+          {e.enabled ? `下次 ${new Date(e.at).toLocaleString('zh-CN')}` : `已完成 · ${e.lastRun ? new Date(e.lastRun).toLocaleString('zh-CN') : ''}`}
+          {e.every ? ` · 每 ${e.every >= 60 && e.every % 60 === 0 ? `${e.every / 60} 小时` : `${e.every} 分钟`}` : ''}
+          {e.runs ? ` · 已运行 ${e.runs} 次` : ''}
+          {e.prompt ? ` · ${e.prompt.slice(0, 80)}` : ''}
+        </small>
+      </span>
+      <div className={styles.connectorActions}>
+        <button type="button" className={styles.secondaryButton} onClick={() => void callRpc('schedules/cancel', { id: e.id }).then(load)}>
+          {e.enabled ? '取消' : '删除'}
+        </button>
+      </div>
+    </div>
+  )
+  return (
+    <>
+      <h3 className={styles.pageTitle}>提醒</h3>
+      <Group hint="对助手说“明早 8 点提醒我出发”“每 6 小时看一下这家酒店的价格，降到 400 以下告诉我”就会在这里出现。定时任务到点后会在新对话里自动运行，结果通过通知告诉你。OpenHarness 开着时才会运行；桌面版关闭窗口后会留在系统托盘继续运行。">
+        <div className={styles.cardRow}>
+          <span className={styles.rowLabel}>
+            系统通知
+            <small>{permission === 'granted' ? '已开启：窗口不在前台时也会弹出系统通知' : permission === 'denied' ? '已被浏览器禁止，请在浏览器的网站设置里允许通知' : permission === 'unsupported' ? '当前环境不支持系统通知' : '开启后，窗口不在前台时也能收到通知'}</small>
+          </span>
+          {permission === 'default' && (
+            <button type="button" className={styles.primaryButton} onClick={() => void Notification.requestPermission().then(setPermission)}>
+              开启
+            </button>
+          )}
+        </div>
+      </Group>
+      <Group title={`进行中（${active.length}）`}>{active.length ? active.map(row) : <p className={styles.groupHint}>还没有提醒或定时任务。</p>}</Group>
+      {done.length > 0 && <Group title="已完成">{done.map(row)}</Group>}
+    </>
+  )
+}
 
 function ConnectorsPage() {
   const [catalog, setCatalog] = useState<ConnectorCatalogView[]>([])

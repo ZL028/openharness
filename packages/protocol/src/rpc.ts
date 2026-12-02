@@ -64,6 +64,8 @@ export interface Methods {
   'connectors/list': { params: Record<string, never>; result: { catalog: ConnectorCatalogView[]; installed: ConnectorView[] } }
   'connectors/install': { params: { name: string; command?: string; args?: string[]; env?: Record<string, string> }; result: ConnectorView }
   'connectors/remove': { params: { name: string }; result: { deleted: boolean } }
+  'schedules/list': { params: Record<string, never>; result: ScheduleView[] }
+  'schedules/cancel': { params: { id: string }; result: { deleted: boolean } }
   'search/getConfig': { params: Record<string, never>; result: { hasKey: boolean; keyHint: string | null } }
   'search/setKey': { params: { apiKey: string | null }; result: { hasKey: boolean; keyHint: string | null } }
   'settings/get': { params: Record<string, never>; result: AppSettingsView }
@@ -94,6 +96,8 @@ export interface Notifications {
   'interaction/resolved': { requestId: string; sessionId: string }
   /** Memories extracted automatically after a turn (the UI offers to undo them). */
   'memory/saved': { sessionId: string; memories: MemoryView[] }
+  /** A notification for the user (notify_user, reminders, scheduled tasks starting). */
+  'app/notify': { title: string; body: string; sessionId?: string }
 }
 
 export type MethodName = keyof Methods
@@ -163,4 +167,17 @@ export interface ConnectorView {
   args: string[]
   env: string[]
   missing: string[]
+}
+
+export interface ScheduleView {
+  id: string
+  kind: 'reminder' | 'task'
+  title: string
+  prompt?: string
+  at: string
+  every?: number
+  enabled: boolean
+  createdAt: string
+  lastRun?: string
+  runs: number
 }

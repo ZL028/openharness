@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { existsSync, statSync } from 'node:fs'
-import { resolve } from 'node:path'
+import { join, resolve } from 'node:path'
+import { ScheduleStore } from '@openharness/assistant'
 import { costWithoutCache, estimateCostUsd, sessionStats, sessionTitle, type ApprovalAnswer, type ApprovalRequest, type Interaction, type PermissionMode, type SessionEvent } from '@openharness/core'
 import type { ModelProvider } from '@openharness/llm'
 import type {
@@ -20,7 +21,7 @@ import type {
   SessionSummaryView,
   WireEvent,
 } from '@openharness/protocol'
-import type { RunConfig } from '../config.ts'
+import { harnessHome, type RunConfig } from '../config.ts'
 import type { ModelRegistry } from '../models.ts'
 import { applyExtraction, extractMemories } from '@openharness/memory'
 import { createRuntime, memoryStore, modelRegistry, sessionStore, type Runtime } from '../runtime.ts'
@@ -64,6 +65,8 @@ export class SessionHub {
   readonly #opening = new Map<string, Promise<LiveSession>>()
   readonly #pending = new Map<string, Pending>()
   readonly registry: ModelRegistry
+  readonly schedules = new ScheduleStore(join(harnessHome(), 'schedules.json'))
+  #timer: ReturnType<typeof setInterval> | undefined
 
   constructor(options: { config: RunConfig; broadcast: Broadcast; provider?: ModelProvider; registry?: ModelRegistry }) {
     this.#config = options.config
@@ -322,7 +325,30 @@ export class SessionHub {
     return { accepted: true }
   }
 
+  /** Runs due reminders and scheduled tasks every 30 s (only the long-running web server calls this). */
+  startScheduler(intervalMs = 30_000): void {
+    this.#timer ??= setInterval(() => void this.tick(), intervalMs)
+    this.#timer.unref?.()
+  }
+
+  async tick(now = new Date()): Promise<void> {
+    for (const entry of this.schedules.takeDue(now)) {
+      if (entry.kind === 'reminder') {
+        this.#broadcast('app/notify', { title: `提醒：${entry.title}`, body: entry.prompt ?? entry.title })
+        continue
+      }
+      try {
+        const opened = await this.create({ profile: 'assistant' })
+        await this.send(opened.sessionId, `[定时任务：${entry.title}，第 ${entry.runs + 1} 次运行，${now.toLocaleString('zh-CN')}]\n${entry.prompt ?? entry.title}\n\n这是后台自动运行的任务，用户可能不在电脑前：需要告诉用户的结果用 notify_user 发送；需要用户操作的步骤（登录、付款等）不要执行，在通知里说明。`)
+        this.#broadcast('app/notify', { title: `定时任务开始：${entry.title}`, body: '在新对话中运行，结果会另行通知', sessionId: opened.sessionId })
+      } catch (error) {
+        this.#broadcast('app/notify', { title: `定时任务失败：${entry.title}`, body: error instanceof Error ? error.message : String(error) })
+      }
+    }
+  }
+
   async close(): Promise<void> {
+    if (this.#timer) clearInterval(this.#timer)
     for (const live of this.#live.values()) live.controller?.abort()
     await Promise.all([...this.#live.values()].map(async (live) => {
       await live.turn
@@ -353,6 +379,7 @@ export class SessionHub {
       ...(this.#provider ? { provider: this.#provider } : {}),
       approvalHandler: (request, signal) => this.#approval(sessionId, request, signal),
       interaction: this.#interaction(() => sessionId),
+      notify: (notice) => this.#broadcast('app/notify', { ...notice, sessionId }),
       onEvent: (event) => {
         const wire = toWire(event)
         if (wire) this.#event(sessionId, wire)

@@ -60,6 +60,8 @@ interface State {
   memories: MemoryView[]
   /** Memories just extracted after a turn, for the 'remembered' notice. */
   savedNotice: { sessionId: string; memories: MemoryView[] } | undefined
+  /** Notifications from notify_user, reminders and scheduled tasks. */
+  notices: Array<Notifications['app/notify'] & { id: number }>
   searchHits: SessionHitView[]
   providers: ProviderView[]
   modelLists: Record<string, { models: ModelInfoView[]; loading: boolean; error?: string }>
@@ -103,6 +105,7 @@ interface Actions {
   clearMemories(): Promise<void>
   exportMemories(): Promise<string>
   dismissSaved(): void
+  dismissNotice(id: number): void
   searchSessions(query: string): Promise<void>
   pin(sessionId: string, pinned: boolean): Promise<void>
   dismissError(): void
@@ -182,6 +185,21 @@ export const useStore = create<State & Actions>()(
         case 'memory/saved':
           set({ savedNotice: params as Notifications['memory/saved'] })
           break
+        case 'app/notify': {
+          const notice = params as Notifications['app/notify']
+          set((s) => {
+            s.notices.push({ ...notice, id: Date.now() + Math.random() })
+            if (s.notices.length > 4) s.notices.shift()
+          })
+          if (typeof Notification !== 'undefined' && Notification.permission === 'granted' && (document.hidden || !document.hasFocus())) {
+            const system = new Notification(notice.title, { body: notice.body, ...(notice.sessionId ? { tag: notice.sessionId } : {}) })
+            system.addEventListener('click', () => {
+              window.focus()
+              if (notice.sessionId) void get().select(notice.sessionId)
+            })
+          }
+          break
+        }
         case 'interaction/resolved': {
           const { requestId } = params as Notifications['interaction/resolved']
           set((s) => {
@@ -206,6 +224,7 @@ export const useStore = create<State & Actions>()(
       nextSession: { cwd: undefined, mode: 'workspace-write', plan: false, profile: (localStorage.getItem('openharness-profile') as ProfileName | null) ?? 'assistant', incognito: false },
       memories: [],
       savedNotice: undefined,
+      notices: [],
       searchHits: [],
       providers: [],
       modelLists: {},
@@ -513,6 +532,12 @@ export const useStore = create<State & Actions>()(
 
       dismissSaved() {
         set({ savedNotice: undefined })
+      },
+
+      dismissNotice(id) {
+        set((s) => {
+          s.notices = s.notices.filter((n) => n.id !== id)
+        })
       },
 
       async searchSessions(query) {

@@ -81,6 +81,8 @@ const paramSchemas: { [M in MethodName]: z.ZodType<Methods[M]['params']> } = {
   'connectors/list': z.object({}).strict() as z.ZodType<Record<string, never>>,
   'connectors/install': z.object({ name: z.string().regex(/^[a-z0-9][a-z0-9_-]{0,39}$/), command: z.string().min(1).max(200).optional(), args: z.array(z.string().max(500)).max(40).optional(), env: z.record(z.string().max(100), z.string().max(4096)).optional() }),
   'connectors/remove': z.object({ name: z.string().min(1).max(40) }),
+  'schedules/list': z.object({}).strict() as z.ZodType<Record<string, never>>,
+  'schedules/cancel': z.object({ id: z.string().min(1).max(40) }),
   'skills/list': z.object({}).strict() as z.ZodType<Record<string, never>>,
   'skills/save': z.object({ name: z.string().regex(/^[a-z0-9][a-z0-9_-]{0,47}$/), title: z.string().min(1).max(80), body: z.string().min(1).max(8000) }),
   'skills/delete': z.object({ name: z.string().min(1).max(48) }),
@@ -125,6 +127,7 @@ export async function startWebServer(options: WebServerOptions): Promise<WebServ
     for (const socket of sockets) if (socket.readyState === WebSocket.OPEN) socket.send(message)
   }
   const hub = new SessionHub({ config: options.config, broadcast, ...(options.provider ? { provider: options.provider } : {}) })
+  hub.startScheduler()
 
   const http = createServer((req, res) => serveStatic(options.staticDir, req, res))
   const wss = new WebSocketServer({ noServer: true, maxPayload: 4 * 1024 * 1024 })
@@ -250,6 +253,10 @@ export async function startWebServer(options: WebServerOptions): Promise<WebServ
       }
       case 'connectors/remove':
         return { deleted: connectors().remove((params as Methods['connectors/remove']['params']).name) }
+      case 'schedules/list':
+        return hub.schedules.list()
+      case 'schedules/cancel':
+        return { deleted: hub.schedules.cancel((params as Methods['schedules/cancel']['params']).id) }
       case 'skills/list':
         return skills().list()
       case 'skills/save': {
