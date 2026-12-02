@@ -47,6 +47,8 @@ export interface AgentOptions {
   permissions: PermissionGate
   effort?: ReasoningEffort
   thinking?: boolean
+  /** Fast mode (provider-specific faster inference). */
+  fast?: boolean
   maxTokens?: number
   maxStepsPerTurn?: number
   /** Retries of a step whose stream failed midway (pre-stream failures are retried by the provider). */
@@ -171,16 +173,20 @@ export class Agent {
     return this.#options.effort
   }
 
+  get fast(): boolean {
+    return this.#options.fast ?? false
+  }
+
   /**
    * Switches model / provider from the next request on (a running turn picks it up at its
    * next step). The system prompt and tools are unchanged; only the request target moves.
    */
-  setModel(selection: { providerId: string; provider: ModelProvider; model: string; thinking: boolean; effort?: ReasoningEffort | undefined; compactAt?: number }): void {
-    const { providerId, provider, model, thinking, effort, compactAt } = selection
+  setModel(selection: { providerId: string; provider: ModelProvider; model: string; thinking: boolean; effort?: ReasoningEffort | undefined; fast?: boolean; compactAt?: number }): void {
+    const { providerId, provider, model, thinking, effort, fast = false, compactAt } = selection
     const compaction = compactAt && this.#options.compaction ? { compaction: { ...this.#options.compaction, autoThresholdTokens: compactAt } } : {}
-    this.#options = { ...this.#options, provider, model, thinking, ...(effort ? { effort } : {}), ...compaction }
+    this.#options = { ...this.#options, provider, model, thinking, fast, ...(effort ? { effort } : {}), ...compaction }
     if (!effort) delete this.#options.effort
-    this.session.append({ type: 'model_switch', provider: providerId, model, thinking, ...(effort ? { effort } : {}) })
+    this.session.append({ type: 'model_switch', provider: providerId, model, thinking, ...(effort ? { effort } : {}), ...(fast ? { fast } : {}) })
   }
 
   /** Context size that triggers automatic compaction (undefined when auto compaction is off). */
@@ -362,6 +368,7 @@ export class Agent {
       thinking: o.thinking ?? true,
       signal,
       ...(o.effort ? { effort: o.effort } : {}),
+      ...(o.fast ? { fast: true } : {}),
       ...(o.maxTokens ? { maxTokens: o.maxTokens } : {}),
     }
   }

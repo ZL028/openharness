@@ -50,7 +50,7 @@ export interface CliOptions {
   desktop?: boolean
 }
 
-const EFFORTS = ['low', 'high', 'max'] as const
+const EFFORTS = ['low', 'medium', 'high', 'max'] as const
 const MODES = ['read-only', 'workspace-write', 'full-access'] as const
 const POLICIES = ['ask', 'never'] as const
 

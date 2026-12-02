@@ -24,8 +24,9 @@ export interface AnthropicOptions {
   fetch?: typeof fetch
 }
 
-const CLAUDE_BUDGET = { low: 4_000, high: 16_000, max: 32_000 } as const
-const CLAUDE_DEFAULT_MAX_TOKENS = 48_000
+const CLAUDE_DEFAULT_MAX_TOKENS = 64_000
+/** DeepSeek accepts low / high / max. */
+const DEEPSEEK_EFFORT = { low: 'low', medium: 'high', high: 'high', max: 'max' } as const
 
 /**
  * Adapter for the Anthropic Messages API (SSE). The neutral message vocabulary in types.ts
@@ -57,6 +58,7 @@ export class AnthropicProvider implements ModelProvider {
         'content-type': 'application/json',
         ...(this.#auth === 'bearer' ? { authorization: `Bearer ${this.#apiKey}` } : { 'x-api-key': this.#apiKey }),
         'anthropic-version': '2023-06-01',
+        ...(request.fast && this.#style === 'claude' ? { 'anthropic-beta': 'fast-mode-2026-02-01' } : {}),
       },
       body: JSON.stringify(buildAnthropicBody(request, this.#style)),
       signal: request.signal ?? null,
@@ -91,13 +93,14 @@ export function buildAnthropicBody(request: ModelRequest, style: AnthropicThinki
     stream: true,
   }
   if (style === 'claude') {
-    const maxTokens = request.maxTokens ?? CLAUDE_DEFAULT_MAX_TOKENS
-    const budget = Math.min(CLAUDE_BUDGET[request.effort ?? 'high'], maxTokens - 4_000)
+    // Current Claude models: adaptive thinking steered by effort; fast mode via speed.
     return {
       ...base,
-      max_tokens: maxTokens,
+      max_tokens: request.maxTokens ?? CLAUDE_DEFAULT_MAX_TOKENS,
       messages: claudeMessages(request.messages, thinking),
-      thinking: thinking && budget >= 1_024 ? { type: 'enabled', budget_tokens: budget } : undefined,
+      thinking: { type: thinking ? 'adaptive' : 'disabled' },
+      output_config: thinking ? { effort: request.effort ?? 'high' } : undefined,
+      ...(request.fast ? { speed: 'fast' } : {}),
     }
   }
   return {
@@ -105,7 +108,7 @@ export function buildAnthropicBody(request: ModelRequest, style: AnthropicThinki
     max_tokens: request.maxTokens,
     messages: style === 'none' ? withoutThinking(request.messages) : withoutForeignThinking(request.messages),
     thinking: style === 'deepseek' ? { type: thinking ? 'enabled' : 'disabled' } : undefined,
-    output_config: thinking && request.effort ? { effort: request.effort } : undefined,
+    output_config: thinking && request.effort ? { effort: style === 'deepseek' ? DEEPSEEK_EFFORT[request.effort] : request.effort } : undefined,
   }
 }
 

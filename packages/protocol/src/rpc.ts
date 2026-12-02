@@ -7,6 +7,7 @@ import type {
   SessionOpened,
   AppSettingsView,
   DirListing,
+  EffortName,
   ModelInfoView,
   ModelSelectionView,
   ProtocolName,
@@ -37,6 +38,11 @@ export interface Methods {
   'models/removeCustom': { params: { provider: string }; result: ProviderView[] }
   /** Default model for new sessions. */
   'models/setDefault': { params: ModelSelectionView; result: ModelSelectionView }
+  /** Adds a model ID to a provider's list (for endpoints that do not list their models). */
+  'models/addModel': { params: { provider: string; model: string }; result: ModelInfoView[] }
+  'models/removeModel': { params: { provider: string; model: string }; result: ModelInfoView[] }
+  /** Overrides a model's reasoning levels / fast mode; null restores the defaults. */
+  'models/setCapabilities': { params: { provider: string; model: string; capabilities: { efforts?: EffortName[]; canDisable?: boolean; fast?: boolean } | null }; result: ModelInfoView[] }
   'settings/get': { params: Record<string, never>; result: AppSettingsView }
   'settings/set': { params: Partial<AppSettingsView>; result: AppSettingsView }
   'session/open': { params: { sessionId: string }; result: SessionOpened }

@@ -290,6 +290,7 @@ export class SessionHub {
       provider: live.runtime.selection.provider,
       model: agent.model,
       effort: agent.thinking ? (agent.effort ?? 'high') : 'off',
+      fast: agent.fast,
       contextTokens: agent.contextTokens(),
       compactAt: agent.compactAt ?? 0,
     }

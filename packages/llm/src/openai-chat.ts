@@ -24,8 +24,8 @@ export interface OpenAIChatOptions {
   fetch?: typeof fetch
 }
 
-const EFFORT = { low: 'low', high: 'medium', max: 'high' } as const
-const QWEN_BUDGET = { low: 2_048, high: 8_192, max: 32_768 } as const
+const EFFORT = { low: 'low', medium: 'medium', high: 'high', max: 'high' } as const
+const QWEN_BUDGET = { low: 2_048, medium: 8_192, high: 16_384, max: 32_768 } as const
 
 export class OpenAIChatProvider implements ModelProvider {
   readonly name: string

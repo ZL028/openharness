@@ -11,7 +11,7 @@ export interface GeminiOptions {
   fetch?: typeof fetch
 }
 
-const BUDGET = { low: 2_048, high: 8_192, max: 24_576 } as const
+const BUDGET = { low: 2_048, medium: 8_192, high: 16_384, max: 24_576 } as const
 
 /**
  * Google Gemini (generateContent over SSE). Thought signatures must be returned with the

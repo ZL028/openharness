@@ -91,13 +91,13 @@ export async function createRuntime(options: RuntimeOptions): Promise<Runtime> {
   const selection: ModelSelection =
     options.selection ??
     (logged?.type === 'model_switch'
-      ? { provider: logged.provider, model: logged.model, thinking: logged.thinking, effort: logged.effort ?? config.effort }
+      ? { provider: logged.provider, model: logged.model, thinking: logged.thinking, effort: logged.effort ?? config.effort, ...(logged.fast ? { fast: true } : {}) }
       : resumed
         ? { provider: config.provider, model: config.model, thinking: config.thinking, effort: config.effort }
         : registry.defaultSelection(config.modelOverride))
   const provider = options.provider ?? registry.create(selection, options.onRetry)
   const compactAt = (sel: ModelSelection) => config.compactThreshold ?? Math.round(registry.contextWindow(sel) * 0.8)
-  if (!resumed) session.append({ type: 'model_switch', provider: selection.provider, model: selection.model, thinking: selection.thinking, effort: selection.effort })
+  if (!resumed) session.append({ type: 'model_switch', provider: selection.provider, model: selection.model, thinking: selection.thinking, effort: selection.effort, ...(selection.fast ? { fast: true } : {}) })
 
   const mcpConfig = options.mcp === false ? { servers: {}, files: [], errors: [] } : loadMcpConfig({ home: harnessHome(), cwd })
   if (config.browser && !mcpConfig.servers.browser) mcpConfig.servers.browser = BROWSER_SERVER
@@ -131,6 +131,7 @@ export async function createRuntime(options: RuntimeOptions): Promise<Runtime> {
     model: selection.model,
     effort: selection.effort,
     thinking: selection.thinking,
+    ...(selection.fast ? { fast: true } : {}),
     session,
     cwd,
     systemPrompt,
@@ -151,7 +152,7 @@ export async function createRuntime(options: RuntimeOptions): Promise<Runtime> {
     mcp: { status: mcp.status(), errors: mcpConfig.errors },
     get selection() {
       const last = session.events.findLast((e) => e.type === 'model_switch')
-      return last?.type === 'model_switch' ? { provider: last.provider, model: last.model, thinking: last.thinking, effort: last.effort ?? config.effort } : selection
+      return last?.type === 'model_switch' ? { provider: last.provider, model: last.model, thinking: last.thinking, effort: last.effort ?? config.effort, ...(last.fast ? { fast: true } : {}) } : selection
     },
     setMode(mode) {
       if (permissions.mode === mode) return
@@ -159,7 +160,7 @@ export async function createRuntime(options: RuntimeOptions): Promise<Runtime> {
       session.append({ type: 'permission_mode', mode })
     },
     switchModel(next) {
-      agent.setModel({ providerId: next.provider, provider: registry.create(next, options.onRetry), model: next.model, thinking: next.thinking, effort: next.effort, compactAt: compactAt(next) })
+      agent.setModel({ providerId: next.provider, provider: registry.create(next, options.onRetry), model: next.model, thinking: next.thinking, effort: next.effort, fast: next.fast ?? false, compactAt: compactAt(next) })
     },
     async close() {
       jobs.dispose()

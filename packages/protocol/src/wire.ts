@@ -43,6 +43,7 @@ export interface SessionStatus {
   provider: string
   model: string
   effort: string
+  fast: boolean
   contextTokens: number
   /** Context size at which the session compacts automatically. */
   compactAt: number
@@ -110,7 +111,7 @@ export interface McpServerView {
  * Bumped whenever methods or payloads change. The client compares it with the server's so a
  * stale server (started before an update) shows a restart hint instead of failing calls.
  */
-export const PROTOCOL_VERSION = 4
+export const PROTOCOL_VERSION = 5
 
 export interface AppSettingsView {
   fullAccessNoConfirm: boolean
@@ -129,13 +130,14 @@ export interface ServerInfo {
 }
 
 export type ProtocolName = 'anthropic' | 'openai-chat' | 'openai-responses' | 'gemini'
-export type EffortName = 'low' | 'high' | 'max'
+export type EffortName = 'low' | 'medium' | 'high' | 'max'
 
 export interface ModelSelectionView {
   provider: string
   model: string
   thinking: boolean
   effort: EffortName
+  fast?: boolean
 }
 
 export interface ModelInfoView {
@@ -144,6 +146,12 @@ export interface ModelInfoView {
   contextWindow?: number
   thinking?: boolean
   vision?: boolean
+  /** Resolved by the server (preset data, vendor rules, user overrides). */
+  efforts: EffortName[]
+  canDisable: boolean
+  fast: boolean
+  /** Added by the user in settings. */
+  custom?: boolean
 }
 
 /** A model provider as the UI sees it. The API key itself is never sent, only a masked hint. */

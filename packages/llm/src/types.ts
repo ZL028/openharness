@@ -51,7 +51,10 @@ export interface ToolSpec {
   input_schema: Record<string, unknown>
 }
 
-export type ReasoningEffort = 'low' | 'high' | 'max'
+/** Reasoning effort, lowest to highest. Each model supports a subset (see providers.ts capabilities). */
+export type ReasoningEffort = 'low' | 'medium' | 'high' | 'max'
+
+export const REASONING_EFFORTS: readonly ReasoningEffort[] = ['low', 'medium', 'high', 'max']
 
 export interface ModelRequest {
   model: string
@@ -64,6 +67,8 @@ export interface ModelRequest {
   /** Thinking mode; defaults to enabled. */
   thinking?: boolean
   effort?: ReasoningEffort
+  /** Faster inference at a higher price, same model (Claude speed "fast", OpenAI priority tier). */
+  fast?: boolean
   signal?: AbortSignal
 }
 

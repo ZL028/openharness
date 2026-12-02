@@ -188,7 +188,11 @@ describe('web server', () => {
     const custom = views.find((v) => v.name === 'My Gateway')!
     expect(custom).toMatchObject({ custom: true, hasKey: true, keyHint: 'sk-…7890' })
     expect(JSON.stringify(await client.call('models/providers', {}))).not.toContain('sk-test-1234567890')
-    expect(await client.call('models/list', { provider: custom.id })).toEqual([{ id: 'local-model', contextWindow: 8192 }])
+    expect(await client.call('models/list', { provider: custom.id })).toEqual([{ id: 'local-model', contextWindow: 8192, efforts: [], canDisable: false, fast: false }])
+    const added = await client.call('models/addModel', { provider: custom.id, model: 'my-reasoner' })
+    expect(added.map((m) => m.id)).toEqual(['local-model', 'my-reasoner'])
+    const tuned = await client.call('models/setCapabilities', { provider: custom.id, model: 'my-reasoner', capabilities: { efforts: ['low', 'high'], canDisable: true } })
+    expect(tuned.find((m) => m.id === 'my-reasoner')).toMatchObject({ custom: true, efforts: ['low', 'high'], canDisable: true })
     await client.call('models/setDefault', { provider: custom.id, model: 'local-model', thinking: false, effort: 'high' })
     expect((await client.call('server/info', {})).selection).toEqual({ provider: custom.id, model: 'local-model', thinking: false, effort: 'high' })
     const removed = await client.call('models/setKey', { provider: custom.id, apiKey: null })

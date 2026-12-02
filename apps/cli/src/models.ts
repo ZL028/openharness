@@ -5,8 +5,10 @@ import {
   createProvider,
   listModels,
   PROVIDER_PRESETS,
+  resolveCapabilities,
   supportsThinking,
   withRetry,
+  type ModelCapabilities,
   type ModelInfo,
   type ModelProvider,
   type ProviderPreset,
@@ -20,6 +22,7 @@ export interface ModelSelection {
   model: string
   thinking: boolean
   effort: ReasoningEffort
+  fast?: boolean
 }
 
 export interface CustomProvider {
@@ -35,7 +38,13 @@ interface ModelsFile {
   baseURLs?: Record<string, string>
   custom?: CustomProvider[]
   selection?: ModelSelection
+  /** Model IDs the user added to a provider (shown even when the API does not list them). */
+  extraModels?: Record<string, string[]>
+  /** Per-model capability overrides, keyed by provider/model. */
+  capabilities?: Record<string, Partial<ModelCapabilities>>
 }
+
+export type ResolvedModel = ModelInfo & ModelCapabilities & { custom?: boolean }
 
 /** What the UI may see about a provider. Keys never leave the server; only a masked hint does. */
 export interface ProviderView {
@@ -49,7 +58,7 @@ export interface ProviderView {
   keyOptional: boolean
   keyFromEnv: boolean
   thinking: boolean
-  models: ModelInfo[]
+  models: ResolvedModel[]
   keyURL?: string
 }
 
@@ -139,7 +148,7 @@ export class ModelRegistry {
         keyOptional: !!preset.keyOptional,
         keyFromEnv: fromEnv,
         thinking: supportsThinking(preset),
-        models: preset.models,
+        models: this.#resolve(preset, preset.models),
         ...(preset.keyURL ? { keyURL: preset.keyURL } : {}),
       }
     })
@@ -190,18 +199,57 @@ export class ModelRegistry {
     this.#write({ ...this.#read(), selection })
   }
 
-  async models(id: string, refresh = false): Promise<ModelInfo[]> {
+  /** Curated + user-added + live models, each with resolved capabilities (user overrides win). */
+  #resolve(preset: ProviderPreset, models: ModelInfo[]): ResolvedModel[] {
+    const data = this.#read()
+    const extra = (data.extraModels?.[preset.id] ?? []).filter((id) => !models.some((m) => m.id === id)).map((id) => ({ id, custom: true }))
+    return [...models, ...extra].map((m) => ({ ...m, ...resolveCapabilities(preset, m), ...data.capabilities?.[`${preset.id}/${m.id}`] }))
+  }
+
+  async models(id: string, refresh = false): Promise<ResolvedModel[]> {
     const preset = this.preset(id)
     const cached = this.#lists.get(id)
-    if (cached && !refresh && Date.now() - cached.at < LIST_TTL_MS) return cached.models
+    if (cached && !refresh && Date.now() - cached.at < LIST_TTL_MS) return this.#resolve(preset, cached.models)
     const { key } = this.#key(preset)
-    if (!key && !preset.keyOptional) return preset.models
-    const live = await listModels(preset, { apiKey: key, baseURL: this.#baseURL(preset) }, AbortSignal.timeout(15_000))
+    if (!key && !preset.keyOptional) return this.#resolve(preset, preset.models)
+    let live: ModelInfo[] = []
+    try {
+      live = await listModels(preset, { apiKey: key, baseURL: this.#baseURL(preset) }, AbortSignal.timeout(15_000))
+    } catch (error) {
+      // Not every endpoint lists models; curated and user-added ones still work.
+      if (!preset.models.length && !this.#read().extraModels?.[id]?.length) throw error
+    }
     // Keep curated details (names, context, capabilities) for models the API lists too.
     const known = new Map(preset.models.map((m) => [m.id, m]))
     const merged = [...preset.models.filter((m) => !live.some((l) => l.id === m.id)), ...live.map((m) => ({ ...m, ...known.get(m.id) }))]
     this.#lists.set(id, { at: Date.now(), models: merged })
-    return merged
+    return this.#resolve(preset, merged)
+  }
+
+  addModel(provider: string, model: string): void {
+    this.preset(provider)
+    const data = this.#read()
+    const list = new Set(data.extraModels?.[provider] ?? [])
+    list.add(model.trim())
+    data.extraModels = { ...data.extraModels, [provider]: [...list] }
+    this.#write(data)
+  }
+
+  removeModel(provider: string, model: string): void {
+    const data = this.#read()
+    if (data.extraModels?.[provider]) data.extraModels[provider] = data.extraModels[provider].filter((m) => m !== model)
+    if (data.capabilities) delete data.capabilities[`${provider}/${model}`]
+    this.#write(data)
+  }
+
+  /** Overrides what the reasoning slider / fast switch offer for one model; null restores the defaults. */
+  setCapabilities(provider: string, model: string, capabilities: Partial<ModelCapabilities> | null): void {
+    this.preset(provider)
+    const data = this.#read()
+    data.capabilities ??= {}
+    if (capabilities === null) delete data.capabilities[`${provider}/${model}`]
+    else data.capabilities[`${provider}/${model}`] = capabilities
+    this.#write(data)
   }
 
   contextWindow(selection: Pick<ModelSelection, 'provider' | 'model'>): number {

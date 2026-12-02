@@ -2,7 +2,7 @@ import { AnthropicProvider, type AnthropicThinkingStyle } from './anthropic.ts'
 import { GeminiProvider } from './gemini.ts'
 import { OpenAIChatProvider, type ChatThinkingStyle } from './openai-chat.ts'
 import { OpenAIResponsesProvider } from './openai-responses.ts'
-import type { ModelProvider } from './types.ts'
+import type { ModelProvider, ReasoningEffort } from './types.ts'
 
 export type ProviderProtocol = 'anthropic' | 'openai-chat' | 'openai-responses' | 'gemini'
 
@@ -13,6 +13,18 @@ export interface ModelInfo {
   /** Supports a thinking / reasoning mode the user can toggle. */
   thinking?: boolean
   vision?: boolean
+  /** Reasoning efforts the model accepts (empty: no adjustable reasoning). */
+  efforts?: ReasoningEffort[]
+  /** Thinking can be switched off entirely. */
+  canDisable?: boolean
+  /** Offers fast mode (same model, faster inference, higher price). */
+  fast?: boolean
+}
+
+export interface ModelCapabilities {
+  efforts: ReasoningEffort[]
+  canDisable: boolean
+  fast: boolean
 }
 
 export interface ProviderPreset {
@@ -52,8 +64,8 @@ export const PROVIDER_PRESETS: ProviderPreset[] = [
     anthropicThinking: 'deepseek',
     defaultContext: 1_000_000,
     models: [
-      { id: 'deepseek-flash', name: 'DeepSeek V4.1 Flash', contextWindow: 1_000_000, thinking: true, vision: true },
-      { id: 'deepseek-v4-pro', name: 'DeepSeek V4 Pro', contextWindow: 1_000_000, thinking: true },
+      { id: 'deepseek-flash', name: 'DeepSeek V4.1 Flash', contextWindow: 1_000_000, thinking: true, vision: true, efforts: ['low', 'high', 'max'], canDisable: true, fast: false },
+      { id: 'deepseek-v4-pro', name: 'DeepSeek V4 Pro', contextWindow: 1_000_000, thinking: true, efforts: ['low', 'high', 'max'], canDisable: true, fast: false },
     ],
     keyURL: 'https://platform.deepseek.com/api_keys',
   },
@@ -70,6 +82,50 @@ export const PROVIDER_PRESETS: ProviderPreset[] = [
   { id: 'ollama', name: 'Ollama（本地）', protocol: 'openai-chat', baseURL: 'http://127.0.0.1:11434/v1', keyOptional: true, chatThinking: 'none', defaultContext: 32_000, models: [] },
 ]
 
+
+const ALL: ReasoningEffort[] = ['low', 'medium', 'high', 'max']
+const STANDARD: ReasoningEffort[] = ['low', 'medium', 'high']
+
+/**
+ * What the reasoning slider and fast-mode switch offer for a model. Explicit fields on the
+ * model win; otherwise this follows each vendor's documented parameters, guessing from the
+ * model ID where the API does not report capabilities (users can override per model).
+ */
+export function resolveCapabilities(preset: ProviderPreset, model: ModelInfo): ModelCapabilities {
+  const id = model.id.toLowerCase()
+  let guess: ModelCapabilities
+  switch (preset.id) {
+    case 'deepseek':
+      guess = { efforts: ['low', 'high', 'max'], canDisable: true, fast: false }
+      break
+    case 'anthropic':
+      guess = /haiku-[34]|claude-[23]/.test(id) ? { efforts: [], canDisable: false, fast: false } : { efforts: ALL, canDisable: true, fast: /opus-5|fable|mythos/.test(id) }
+      break
+    case 'openai': {
+      const reasoning = /^(o\d|gpt-5|gpt-6)/.test(id)
+      // "Off" is not offered: these models always reason; low is the lightest setting.
+      guess = { efforts: reasoning ? (/gpt-5\.[6-9]|gpt-6/.test(id) ? ALL : STANDARD) : [], canDisable: false, fast: true }
+      break
+    }
+    case 'gemini': {
+      const thinking = /gemini-(2\.5|[3-9])/.test(id)
+      guess = { efforts: thinking ? ALL : [], canDisable: thinking && !/pro/.test(id), fast: false }
+      break
+    }
+    case 'openrouter':
+      guess = { efforts: STANDARD, canDisable: true, fast: false }
+      break
+    default:
+      if (preset.chatThinking === 'qwen') guess = { efforts: ALL, canDisable: true, fast: false }
+      else if (preset.chatThinking === 'type' || preset.anthropicThinking === 'deepseek') guess = { efforts: ['high'], canDisable: true, fast: false }
+      else guess = { efforts: [], canDisable: false, fast: false }
+  }
+  return {
+    efforts: model.efforts ?? (model.thinking === false ? [] : guess.efforts),
+    canDisable: model.canDisable ?? (model.thinking === false ? false : guess.canDisable),
+    fast: model.fast ?? guess.fast,
+  }
+}
 export function presetById(id: string): ProviderPreset | undefined {
   return PROVIDER_PRESETS.find((p) => p.id === id)
 }

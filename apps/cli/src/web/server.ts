@@ -46,7 +46,7 @@ const MIME: Record<string, string> = {
 const mode = z.enum(['read-only', 'workspace-write', 'full-access'])
 const sessionId = z.string().min(1)
 const providerId = z.string().min(1).max(100)
-const selection = z.object({ provider: providerId, model: z.string().min(1).max(200), thinking: z.boolean(), effort: z.enum(['low', 'high', 'max']) })
+const selection = z.object({ provider: providerId, model: z.string().min(1).max(200), thinking: z.boolean(), effort: z.enum(['low', 'medium', 'high', 'max']), fast: z.boolean().optional() })
 const protocol = z.enum(['anthropic', 'openai-chat', 'openai-responses', 'gemini'])
 const httpURL = z.string().max(2048).regex(/^https?:\/\//i, '必须是 http(s) 地址')
 const paramSchemas: { [M in MethodName]: z.ZodType<Methods[M]['params']> } = {
@@ -60,6 +60,13 @@ const paramSchemas: { [M in MethodName]: z.ZodType<Methods[M]['params']> } = {
   'models/addCustom': z.object({ name: z.string().min(1).max(80), protocol, baseURL: httpURL, apiKey: z.string().max(4096).optional(), contextWindow: z.number().int().min(1000).max(100_000_000).optional() }),
   'models/removeCustom': z.object({ provider: providerId }),
   'models/setDefault': selection,
+  'models/addModel': z.object({ provider: providerId, model: z.string().min(1).max(200) }),
+  'models/removeModel': z.object({ provider: providerId, model: z.string().min(1).max(200) }),
+  'models/setCapabilities': z.object({
+    provider: providerId,
+    model: z.string().min(1).max(200),
+    capabilities: z.object({ efforts: z.array(z.enum(['low', 'medium', 'high', 'max'])).max(4).optional(), canDisable: z.boolean().optional(), fast: z.boolean().optional() }).strict().nullable(),
+  }),
   'settings/get': z.object({}).strict() as z.ZodType<Record<string, never>>,
   'settings/set': z.object({ fullAccessNoConfirm: z.boolean().optional(), hiddenWorkspaces: z.array(z.string().max(4096)).max(500).optional() }).strict(),
   'session/open': z.object({ sessionId }),
@@ -174,6 +181,21 @@ export async function startWebServer(options: WebServerOptions): Promise<WebServ
       case 'models/removeCustom':
         hub.registry.removeCustom((params as Methods['models/removeCustom']['params']).provider)
         return hub.registry.views()
+      case 'models/addModel': {
+        const q = params as Methods['models/addModel']['params']
+        hub.registry.addModel(q.provider, q.model)
+        return hub.registry.models(q.provider)
+      }
+      case 'models/removeModel': {
+        const q = params as Methods['models/removeModel']['params']
+        hub.registry.removeModel(q.provider, q.model)
+        return hub.registry.models(q.provider)
+      }
+      case 'models/setCapabilities': {
+        const q = params as Methods['models/setCapabilities']['params']
+        hub.registry.setCapabilities(q.provider, q.model, q.capabilities)
+        return hub.registry.models(q.provider)
+      }
       case 'settings/get':
         return readSettings()
       case 'settings/set':

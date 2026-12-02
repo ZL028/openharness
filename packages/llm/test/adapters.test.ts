@@ -11,6 +11,7 @@ import {
   parseGeminiStream,
   parseResponsesStream,
   presetById,
+  resolveCapabilities,
   SIGNATURE_PREFIX,
   type Message,
   type ModelRequest,
@@ -56,11 +57,12 @@ describe('OpenAI Chat Completions', () => {
     expect(body.messages[3]).toEqual({ role: 'tool', tool_call_id: 'call_1', content: 'ok' })
     const tail = body.messages[4]!.content as Array<{ type: string }>
     expect(tail.map((p) => p.type)).toEqual(['text', 'image_url', 'text'])
-    expect(body).toMatchObject({ enable_thinking: true, thinking_budget: 8192, tools: [{ type: 'function', function: { name: 'desktop_screenshot' } }] })
+    expect(body).toMatchObject({ enable_thinking: true, thinking_budget: 16384, tools: [{ type: 'function', function: { name: 'desktop_screenshot' } }] })
   })
 
   it('uses each vendor thinking parameter and omits reasoning echo when asked', () => {
-    expect(buildChatBody(request(), 'openai', false)).toMatchObject({ reasoning_effort: 'medium' })
+    expect(buildChatBody(request(), 'openai', false)).toMatchObject({ reasoning_effort: 'high' })
+    expect(buildChatBody(request({ effort: 'medium' }), 'openai', false)).toMatchObject({ reasoning_effort: 'medium' })
     expect(buildChatBody(request({ thinking: false }), 'openai', false)).not.toHaveProperty('reasoning_effort')
     expect(buildChatBody(request({ thinking: false }), 'type', true)).toMatchObject({ thinking: { type: 'disabled' } })
     expect(buildChatBody(request({ effort: 'max' }), 'openrouter', false)).toMatchObject({ reasoning: { effort: 'high' } })
@@ -104,7 +106,8 @@ describe('OpenAI Responses', () => {
     const signature = SIGNATURE_PREFIX.openai + JSON.stringify({ id: 'rs_1', encrypted_content: 'ENC' })
     const messages: Message[] = [HISTORY[0]!, { role: 'assistant', content: [{ type: 'thinking', thinking: 'sum', signature }, ...HISTORY[1]!.content.slice(1)] } as Message, HISTORY[2]!]
     const body = buildResponsesBody(request({ messages })) as { input: Array<Record<string, unknown>>; reasoning: unknown; include: string[]; store: boolean; instructions: string }
-    expect(body).toMatchObject({ instructions: 'SYS', store: false, include: ['reasoning.encrypted_content'], reasoning: { effort: 'medium', summary: 'auto' } })
+    expect(body).toMatchObject({ instructions: 'SYS', store: false, include: ['reasoning.encrypted_content'], reasoning: { effort: 'high', summary: 'auto' } })
+    expect(buildResponsesBody(request({ fast: true }))).toMatchObject({ service_tier: 'priority' })
     expect(body.input.map((i) => i.type ?? i.role)).toEqual(['user', 'reasoning', 'message', 'function_call', 'function_call_output', 'user'])
     expect(body.input[1]).toMatchObject({ id: 'rs_1', encrypted_content: 'ENC', summary: [{ text: 'sum' }] })
     // Thinking from another provider (no oai: signature) is not sent.
@@ -146,7 +149,7 @@ describe('Gemini', () => {
     expect(body.contents[1]!.parts[1]).toEqual({ functionCall: { name: 'desktop_screenshot', args: { window: 'Notepad' } }, thoughtSignature: 'SIG' })
     expect(body.contents[2]!.parts[0]).toEqual({ functionResponse: { name: 'desktop_screenshot', response: { content: 'ok' } } })
     expect(body.contents[2]!.parts.at(-1)).toEqual({ inlineData: { mimeType: 'image/png', data: 'AAAA' } })
-    expect(body).toMatchObject({ toolConfig: { functionCallingConfig: { mode: 'AUTO' } }, generationConfig: { thinkingConfig: { thinkingBudget: 8192, includeThoughts: true } } })
+    expect(body).toMatchObject({ toolConfig: { functionCallingConfig: { mode: 'AUTO' } }, generationConfig: { thinkingConfig: { thinkingBudget: 16384, includeThoughts: true } } })
     expect(buildGeminiBody(request({ thinking: false }))).toMatchObject({ generationConfig: { thinkingConfig: { thinkingBudget: 0 } } })
   })
 
@@ -168,15 +171,31 @@ describe('Gemini', () => {
 })
 
 describe('Anthropic (Claude style)', () => {
-  it('drops unsigned or foreign thinking and sets a budget below max_tokens', () => {
+  it('drops unsigned or foreign thinking and uses adaptive thinking with effort and fast mode', () => {
     const messages: Message[] = [
       HISTORY[0]!,
       { role: 'assistant', content: [{ type: 'thinking', thinking: 'a', signature: 'claude-sig' }, { type: 'thinking', thinking: 'b' }, { type: 'thinking', thinking: 'c', signature: `${SIGNATURE_PREFIX.openai}{}` }, { type: 'text', text: 'x' }] },
     ]
-    const body = buildAnthropicBody(request({ messages, maxTokens: 20_000 }), 'claude') as { messages: Message[]; thinking: { budget_tokens: number }; max_tokens: number }
+    const body = buildAnthropicBody(request({ messages, maxTokens: 20_000, effort: 'max', fast: true }), 'claude') as { messages: Message[] }
     expect(body.messages[1]!.content).toEqual([{ type: 'thinking', thinking: 'a', signature: 'claude-sig' }, { type: 'text', text: 'x' }])
-    expect(body.thinking.budget_tokens).toBe(16_000)
-    expect(body.max_tokens).toBe(20_000)
+    expect(body).toMatchObject({ max_tokens: 20_000, thinking: { type: 'adaptive' }, output_config: { effort: 'max' }, speed: 'fast' })
+    expect(buildAnthropicBody(request({ thinking: false }), 'claude')).toMatchObject({ thinking: { type: 'disabled' }, output_config: undefined })
+    // DeepSeek has no 'medium': it maps to 'high'.
+    expect(buildAnthropicBody(request({ effort: 'medium' }), 'deepseek')).toMatchObject({ output_config: { effort: 'high' } })
+  })
+})
+
+describe('model capabilities', () => {
+  it('follows curated data, vendor rules and explicit fields', () => {
+    const caps = (provider: string, id: string, extra = {}) => resolveCapabilities(presetById(provider)!, { id, ...extra })
+    expect(caps('deepseek', 'deepseek-flash')).toEqual({ efforts: ['low', 'high', 'max'], canDisable: true, fast: false })
+    expect(caps('anthropic', 'claude-opus-5-5')).toEqual({ efforts: ['low', 'medium', 'high', 'max'], canDisable: true, fast: true })
+    expect(caps('openai', 'gpt-4.1')).toMatchObject({ efforts: [], fast: true })
+    expect(caps('openai', 'gpt-5.2')).toEqual({ efforts: ['low', 'medium', 'high'], canDisable: false, fast: true })
+    expect(caps('gemini', 'gemini-3-pro')).toMatchObject({ canDisable: false })
+    expect(caps('zhipu', 'glm-x')).toEqual({ efforts: ['high'], canDisable: true, fast: false })
+    expect(caps('moonshot', 'kimi-x')).toEqual({ efforts: [], canDisable: false, fast: false })
+    expect(caps('moonshot', 'kimi-x', { efforts: ['low', 'high'], canDisable: true })).toMatchObject({ efforts: ['low', 'high'], canDisable: true })
   })
 })
 

@@ -11,7 +11,7 @@ export interface OpenAIResponsesOptions {
   fetch?: typeof fetch
 }
 
-const EFFORT = { low: 'low', high: 'medium', max: 'high' } as const
+const EFFORT = { low: 'low', medium: 'medium', high: 'high', max: 'max' } as const
 
 /**
  * OpenAI Responses API. Reasoning models keep their chain of thought server-side; with
@@ -102,6 +102,7 @@ export function buildResponsesBody(request: ModelRequest): Record<string, unknow
     tool_choice: tools && request.toolChoice ? request.toolChoice : undefined,
     ...(thinking ? { reasoning: { effort: EFFORT[request.effort ?? 'high'], summary: 'auto' }, include: ['reasoning.encrypted_content'] } : {}),
     ...(request.maxTokens ? { max_output_tokens: request.maxTokens } : {}),
+    ...(request.fast ? { service_tier: 'priority' } : {}),
     store: false,
     stream: true,
   }

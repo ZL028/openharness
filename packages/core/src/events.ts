@@ -24,7 +24,7 @@ export type SessionEventBody =
    * different provider, earlier thinking blocks are no longer sent: their signatures are
    * provider-specific.
    */
-  | { type: 'model_switch'; provider: string; model: string; thinking: boolean; effort?: ReasoningEffort }
+  | { type: 'model_switch'; provider: string; model: string; thinking: boolean; effort?: ReasoningEffort; fast?: boolean }
   | { type: 'turn_start'; turn: number }
   /** `system` messages are harness notices (mode changes, reminders) rendered as <system-reminder> text. */
   | { type: 'user_message'; content: UserBlock[]; source: 'user' | 'steer' | 'system' }
