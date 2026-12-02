@@ -43,6 +43,8 @@ export interface SessionStatus {
   model: string
   effort: string
   contextTokens: number
+  /** Context size at which the session compacts automatically. */
+  compactAt: number
 }
 
 export interface SessionSummaryView {

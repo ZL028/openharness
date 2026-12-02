@@ -1084,3 +1084,68 @@
 .statError {
   color: var(--danger) !important;
 }
+
+/* ---------- Context ring ---------- */
+.ring {
+  width: 28px;
+  height: 28px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  color: var(--text-muted);
+  cursor: default;
+}
+
+.ringTrack {
+  fill: none;
+  stroke: var(--surface-3);
+  stroke-width: 2.2;
+}
+
+.ringValue {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.2;
+  stroke-linecap: round;
+  transition: stroke-dasharray 0.5s var(--ease), color 0.3s;
+}
+
+.ringWarm {
+  color: var(--warning);
+}
+
+.ringHot {
+  color: var(--danger);
+}
+
+.ringSpin {
+  color: var(--accent);
+}
+
+.ringSpin svg {
+  animation: ringSpin 0.9s linear infinite;
+}
+
+@keyframes ringSpin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.tooltip {
+  min-width: 0 !important;
+  padding: 7px 11px !important;
+  border-radius: 10px !important;
+  font-size: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.tooltip strong {
+  font-weight: 600;
+}
+
+.tooltip span {
+  color: var(--text-muted);
+}

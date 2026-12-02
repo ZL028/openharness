@@ -226,7 +226,7 @@ export class SessionHub {
       onEvent: (event) => {
         const wire = toWire(event)
         if (wire) this.#event(sessionId, wire)
-        if (event.type === 'turn_start' || event.type === 'plan_mode' || event.type === 'compaction') this.#status(sessionId)
+        if (event.type === 'turn_start' || event.type === 'assistant_message' || event.type === 'plan_mode' || event.type === 'compaction') this.#status(sessionId)
       },
     })
     sessionId = runtime.session.id
@@ -269,6 +269,7 @@ export class SessionHub {
       model: this.#config.model,
       effort: this.#config.thinking ? this.#config.effort : 'off',
       contextTokens: agent.contextTokens(),
+      compactAt: this.#config.compactThreshold,
     }
   }
 

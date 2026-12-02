@@ -5,6 +5,7 @@ import { DropdownMenu } from 'radix-ui'
 import { useEffect, useRef, useState } from 'react'
 import { useCurrentSession, useStore } from '../store.ts'
 import styles from '../App.module.css'
+import { ContextRing } from './ContextRing.tsx'
 import { WorkspacePicker } from './WorkspacePicker.tsx'
 
 interface Command {
@@ -191,6 +192,7 @@ export function Composer({ onOpenStats, home = false }: { onOpenStats: () => voi
         <span className={styles.spacer} />
         {running && session?.timeline.turnStartedAt ? <span className={styles.timer}>{elapsed(now - session.timeline.turnStartedAt)}</span> : null}
         <span className={styles.modelLabel}>{info?.model}</span>
+        {session && <ContextRing used={session.status.contextTokens} limit={session.status.compactAt} compacting={session.timeline.compacting ?? false} />}
         {running ? (
           <button type="button" className={clsx(styles.sendButton, styles.stopButton)} onClick={() => void cancel()} title="停止（Esc）">
             <Square size={11} fill="currentColor" />

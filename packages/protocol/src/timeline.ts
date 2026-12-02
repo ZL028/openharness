@@ -43,6 +43,8 @@ export interface Timeline {
   nextId: number
   /** When the running turn started (client clock), for elapsed-time displays. */
   turnStartedAt?: number
+  /** A compaction is in progress (auto or manual). */
+  compacting?: boolean
 }
 
 export function emptyTimeline(): Timeline {
@@ -129,6 +131,7 @@ function applyTo(state: Timeline, items: TimelineItem[], event: WireEvent, root:
       items.push({ kind: 'notice', id: id(), tone: 'plan', text: event.active ? '已进入计划模式：只调研、不修改，计划经你批准后才会执行。' : '已退出计划模式。' })
       break
     case 'compaction_start':
+      if (root) state.compacting = true
       break
     case 'notice':
       items.push({ kind: 'notice', id: id(), tone: 'info', text: event.text })
@@ -143,6 +146,7 @@ function applyTo(state: Timeline, items: TimelineItem[], event: WireEvent, root:
       })
       break
     case 'compaction':
+      if (root) state.compacting = false
       items.push({ kind: 'notice', id: id(), tone: 'info', text: `上下文已${event.trigger === 'auto' ? '自动' : '手动'}压缩（压缩前约 ${event.tokensBefore} tokens）` })
       break
     case 'subagent': {
@@ -157,6 +161,7 @@ function applyTo(state: Timeline, items: TimelineItem[], event: WireEvent, root:
       for (const item of items) if (item.kind === 'tool' && item.status === 'running') item.status = 'error'
       if (root) {
         state.running = false
+        state.compacting = false
         items.push({ kind: 'turn_end', id: id(), reason: event.reason, usage: event.usage, ...(event.error ? { error: event.error } : {}) })
       }
       break
