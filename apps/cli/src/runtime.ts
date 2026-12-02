@@ -12,11 +12,12 @@ import {
   type Interaction,
   type ToolDefinition,
 } from '@openharness/core'
-import { DeepSeekProvider, withRetry, type ModelProvider } from '@openharness/llm'
+import type { ModelProvider } from '@openharness/llm'
 import { DesktopHelper, desktopTools } from '@openharness/desktop'
 import { loadMcpConfig, McpManager, type McpServerConfig, type McpServerStatus } from '@openharness/mcp'
 import { builtinTools, detectShell, JobManager } from '@openharness/tools'
 import { harnessHome, type RunConfig } from './config.ts'
+import { ModelRegistry, type ModelSelection } from './models.ts'
 
 export interface RuntimeOptions {
   config: RunConfig
@@ -26,8 +27,11 @@ export interface RuntimeOptions {
   interaction?: Interaction
   onEvent?: (event: AgentEvent) => void
   onRetry?: (info: { attempt: number; delayMs: number; error: unknown }) => void
-  /** Injected for tests; defaults to DeepSeek. */
+  /** Injected for tests; otherwise created from the model selection. */
   provider?: ModelProvider
+  /** Model for a new session (defaults to the saved default / configuration). */
+  selection?: ModelSelection
+  registry?: ModelRegistry
   /** Skip MCP servers (tests). */
   mcp?: boolean
 }
@@ -38,7 +42,14 @@ export interface Runtime {
   permissions: PermissionGate
   resumed: boolean
   mcp: { status: McpServerStatus[]; errors: string[] }
+  selection: ModelSelection
+  /** Switches the session's model from the next request on (logged as model_switch). */
+  switchModel(selection: ModelSelection): void
   close(): Promise<void>
+}
+
+export function modelRegistry(config: RunConfig): ModelRegistry {
+  return new ModelRegistry({ provider: config.provider, model: config.model, thinking: config.thinking, effort: config.effort })
 }
 
 /** Built-in browser control through the Playwright MCP server; Windows uses the preinstalled Edge. */
@@ -54,15 +65,7 @@ export function sessionStore(): JsonlSessionStore {
 
 export async function createRuntime(options: RuntimeOptions): Promise<Runtime> {
   const { config } = options
-  let provider = options.provider
-  if (!provider) {
-    if (!config.apiKey) throw new Error('缺少 DEEPSEEK_API_KEY：请在环境变量、~/.openharness/.env 或当前目录的 .env 中设置')
-    provider = withRetry(
-      new DeepSeekProvider({ apiKey: config.apiKey, ...(config.baseURL ? { baseURL: config.baseURL } : {}) }),
-      options.onRetry ? { onRetry: options.onRetry } : {},
-    )
-  }
-
+  const registry = options.registry ?? modelRegistry(config)
   const store = sessionStore()
   let session: Session
   let resumed = false
@@ -79,6 +82,18 @@ export async function createRuntime(options: RuntimeOptions): Promise<Runtime> {
   }
   // A resumed session keeps its original working directory and prompt date, so the cached prefix still matches.
   const cwd = session.meta.cwd
+
+  const logged = session.events.findLast((e) => e.type === 'model_switch')
+  const selection: ModelSelection =
+    options.selection ??
+    (logged?.type === 'model_switch'
+      ? { provider: logged.provider, model: logged.model, thinking: logged.thinking, effort: logged.effort ?? config.effort }
+      : resumed
+        ? { provider: config.provider, model: config.model, thinking: config.thinking, effort: config.effort }
+        : registry.defaultSelection(config.modelOverride))
+  const provider = options.provider ?? registry.create(selection, options.onRetry)
+  const compactAt = (sel: ModelSelection) => config.compactThreshold ?? Math.round(registry.contextWindow(sel) * 0.8)
+  if (!resumed) session.append({ type: 'model_switch', provider: selection.provider, model: selection.model, thinking: selection.thinking, effort: selection.effort })
 
   const mcpConfig = options.mcp === false ? { servers: {}, files: [], errors: [] } : loadMcpConfig({ home: harnessHome(), cwd })
   if (config.browser && !mcpConfig.servers.browser) mcpConfig.servers.browser = BROWSER_SERVER
@@ -105,16 +120,16 @@ export async function createRuntime(options: RuntimeOptions): Promise<Runtime> {
   })
   const agent = new Agent({
     provider,
-    model: config.model,
-    effort: config.effort,
-    thinking: config.thinking,
+    model: selection.model,
+    effort: selection.effort,
+    thinking: selection.thinking,
     session,
     cwd,
     systemPrompt,
     tools,
     permissions,
     spillDir: join(harnessHome(), 'spill', session.id),
-    compaction: { autoThresholdTokens: config.compactThreshold },
+    compaction: { autoThresholdTokens: compactAt(selection) },
     ...(options.interaction ? { interaction: options.interaction } : {}),
     ...(options.onEvent ? { onEvent: options.onEvent } : {}),
   })
@@ -126,6 +141,13 @@ export async function createRuntime(options: RuntimeOptions): Promise<Runtime> {
     permissions,
     resumed,
     mcp: { status: mcp.status(), errors: mcpConfig.errors },
+    get selection() {
+      const last = session.events.findLast((e) => e.type === 'model_switch')
+      return last?.type === 'model_switch' ? { provider: last.provider, model: last.model, thinking: last.thinking, effort: last.effort ?? config.effort } : selection
+    },
+    switchModel(next) {
+      agent.setModel({ providerId: next.provider, provider: registry.create(next, options.onRetry), model: next.model, thinking: next.thinking, effort: next.effort, compactAt: compactAt(next) })
+    },
     async close() {
       jobs.dispose()
       desktop?.dispose()

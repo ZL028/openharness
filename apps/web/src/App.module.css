@@ -1149,3 +1149,282 @@
 .tooltip span {
   color: var(--text-muted);
 }
+
+/* ---------- Model picker ---------- */
+.modelButton {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 28px;
+  padding: 0 9px;
+  border: 0;
+  border-radius: 999px;
+  background: none;
+  color: var(--text-muted);
+  font-size: 12.5px;
+  max-width: 220px;
+  white-space: nowrap;
+  overflow: hidden;
+  transition: background 0.15s, color 0.15s;
+}
+
+.modelButton[data-state='open'] {
+  background: var(--surface-3);
+  color: var(--text);
+}
+
+.modelThinking {
+  color: var(--plan);
+}
+
+.modelPicker {
+  width: 560px;
+  max-width: calc(100vw - 32px);
+  padding: 8px !important;
+}
+
+.modelColumns {
+  display: flex;
+  gap: 8px;
+  height: 320px;
+}
+
+.providerList {
+  width: 190px;
+  flex: none;
+  overflow-y: auto;
+  padding-right: 6px;
+  border-right: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.providerItem {
+  border: 0;
+  background: none;
+  width: 100%;
+  text-align: left;
+  cursor: pointer;
+}
+
+.providerActive {
+  background: var(--surface-3);
+}
+
+.providerName {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.keyDot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  flex: none;
+  background: var(--border-strong);
+}
+
+.keyDotOn {
+  background: var(--success);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--success) 18%, transparent);
+}
+
+.modelList {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.modelListHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 2px 4px 10px;
+  font-size: 12px;
+  color: var(--text-faint);
+}
+
+.modelScroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.modelScroll > button {
+  border: 0;
+  background: none;
+  width: 100%;
+  text-align: left;
+  cursor: pointer;
+}
+
+.customModel input {
+  width: 100%;
+  margin-top: 6px;
+  padding: 7px 10px;
+  border-radius: 9px;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  outline: none;
+  font-size: 12.5px;
+  font-family: var(--font-mono);
+}
+
+.customModel input:focus {
+  border-color: color-mix(in srgb, var(--accent) 45%, transparent);
+}
+
+.noKey {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  color: var(--text-muted);
+  font-size: 13px;
+  text-align: center;
+}
+
+.noKey p {
+  margin: 0;
+}
+
+.thinkingRow {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 8px;
+  padding: 8px 4px 2px;
+  border-top: 1px solid var(--border);
+  font-size: 13px;
+}
+
+.thinkingRow > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--text-muted);
+}
+
+.linkButton {
+  margin-left: auto;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font-size: 12.5px;
+}
+
+.spin {
+  animation: ringSpin 0.9s linear infinite;
+}
+
+@media (hover: hover) {
+  .modelButton:hover {
+    background: var(--surface-3);
+    color: var(--text);
+  }
+
+  .linkButton:hover {
+    text-decoration: underline;
+  }
+}
+
+/* ---------- Models & keys dialog ---------- */
+.modelsDialog {
+  width: min(720px, calc(100vw - 32px)) !important;
+}
+
+.modelsHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 12px;
+}
+
+.modelsBody {
+  display: flex;
+  gap: 14px;
+  height: 400px;
+  margin-bottom: 10px;
+}
+
+.providerForm {
+  flex: 1;
+  min-width: 0;
+  overflow-y: auto;
+}
+
+.form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.form h3 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  font-size: 12.5px;
+  color: var(--text-muted);
+}
+
+.field > span {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.field a {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  color: var(--accent);
+  text-decoration: none;
+  font-size: 12px;
+}
+
+.field input,
+.field select {
+  padding: 8px 11px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  outline: none;
+  font-size: 13px;
+  color: var(--text);
+}
+
+.field input:focus,
+.field select:focus {
+  border-color: color-mix(in srgb, var(--accent) 45%, transparent);
+  background: var(--surface);
+}
+
+.formMeta {
+  font-size: 12px;
+  color: var(--text-faint);
+  font-family: var(--font-mono);
+}
+
+.formStatus {
+  font-size: 12.5px;
+  color: var(--text-muted);
+}
+
+.dialogActions .secondaryButton {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}

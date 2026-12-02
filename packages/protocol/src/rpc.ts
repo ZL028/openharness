@@ -6,6 +6,10 @@ import type {
   ServerInfo,
   SessionOpened,
   DirListing,
+  ModelInfoView,
+  ModelSelectionView,
+  ProtocolName,
+  ProviderView,
   SessionStatsView,
   SessionStatus,
   SessionSummaryView,
@@ -20,7 +24,18 @@ import type {
 export interface Methods {
   'server/info': { params: Record<string, never>; result: ServerInfo }
   'session/list': { params: Record<string, never>; result: SessionSummaryView[] }
-  'session/create': { params: { cwd?: string; mode?: PermissionModeName; plan?: boolean }; result: SessionOpened }
+  'session/create': { params: { cwd?: string; mode?: PermissionModeName; plan?: boolean; model?: ModelSelectionView }; result: SessionOpened }
+  /** Switches the session's model from the next request on. */
+  'session/setModel': { params: { sessionId: string } & ModelSelectionView; result: SessionStatus }
+  'models/providers': { params: Record<string, never>; result: ProviderView[] }
+  /** Live model list from the provider API (falls back to built-in suggestions without a key). */
+  'models/list': { params: { provider: string; refresh?: boolean }; result: ModelInfoView[] }
+  /** Saves (or with null, removes) a provider key and optional base URL; the key is never returned. */
+  'models/setKey': { params: { provider: string; apiKey: string | null; baseURL?: string | null }; result: ProviderView[] }
+  'models/addCustom': { params: { name: string; protocol: ProtocolName; baseURL: string; apiKey?: string; contextWindow?: number }; result: ProviderView[] }
+  'models/removeCustom': { params: { provider: string }; result: ProviderView[] }
+  /** Default model for new sessions. */
+  'models/setDefault': { params: ModelSelectionView; result: ModelSelectionView }
   'session/open': { params: { sessionId: string }; result: SessionOpened }
   /** Starts a turn, or steers the running one (`steered: true`). */
   'session/send': { params: { sessionId: string; text: string }; result: { steered: boolean } }

@@ -1,8 +1,9 @@
 import clsx from 'clsx'
-import { Bell, Monitor, Moon, Settings2, Sun } from 'lucide-react'
+import { Bell, KeyRound, Monitor, Moon, Settings2, Sun } from 'lucide-react'
 import { Popover } from 'radix-ui'
 import { useSettings, type FontSize, type ThemePreference } from '../settings.ts'
 import styles from '../App.module.css'
+import { openModelsDialog } from './ModelsDialog.tsx'
 
 const THEMES: Array<[ThemePreference, string, typeof Sun]> = [
   ['system', '跟随系统', Monitor],
@@ -60,6 +61,9 @@ export function SettingsButton() {
               <span />
             </button>
           </div>
+          <button type="button" className={styles.footerButton} onClick={() => openModelsDialog()}>
+            <KeyRound size={14} /> 模型与密钥
+          </button>
           <p className={styles.settingsHint}>窗口在后台时，有审批或提问会闪烁标题；开启后还会发送系统通知。</p>
         </Popover.Content>
       </Popover.Portal>

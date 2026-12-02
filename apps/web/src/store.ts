@@ -8,6 +8,10 @@ import {
   type PermissionModeName,
   type ServerInfo,
   type SessionOpened,
+  type ModelInfoView,
+  type ModelSelectionView,
+  type ProtocolName,
+  type ProviderView,
   type SessionStatsView,
   type SessionStatus,
   type SessionSummaryView,
@@ -39,7 +43,9 @@ interface State {
   /** Composer text, so other parts of the UI (example cards) can prefill it. */
   draft: string
   /** Settings for the next new session, chosen in the composer before the first message. */
-  nextSession: { cwd: string | undefined; mode: PermissionModeName; plan: boolean }
+  nextSession: { cwd: string | undefined; mode: PermissionModeName; plan: boolean; model?: ModelSelectionView }
+  providers: ProviderView[]
+  modelLists: Record<string, { models: ModelInfoView[]; loading: boolean; error?: string }>
   error: string | undefined
 }
 
@@ -47,7 +53,14 @@ interface Actions {
   start(): void
   refreshSessions(): Promise<void>
   select(sessionId: string): Promise<void>
-  create(params: { cwd?: string; mode?: PermissionModeName; plan?: boolean }): Promise<void>
+  create(params: { cwd?: string; mode?: PermissionModeName; plan?: boolean; model?: ModelSelectionView }): Promise<void>
+  loadProviders(): Promise<void>
+  fetchModels(provider: string, refresh?: boolean): Promise<void>
+  saveKey(provider: string, apiKey: string | null, baseURL?: string | null): Promise<void>
+  addCustom(input: { name: string; protocol: ProtocolName; baseURL: string; apiKey?: string; contextWindow?: number }): Promise<void>
+  removeCustom(provider: string): Promise<void>
+  /** Current session: switch from the next request on. Home page: model for the next new session (saved as default). */
+  chooseModel(selection: ModelSelectionView): Promise<void>
   send(text: string): Promise<void>
   cancel(): Promise<void>
   setMode(mode: PermissionModeName): Promise<void>
@@ -145,6 +158,8 @@ export const useStore = create<State & Actions>()(
       stats: {},
       draft: '',
       nextSession: { cwd: undefined, mode: 'workspace-write', plan: false },
+      providers: [],
+      modelLists: {},
       error: undefined,
 
       start() {
@@ -160,6 +175,7 @@ export const useStore = create<State & Actions>()(
               try {
                 const info = await rpc().call('server/info', {})
                 set({ info })
+                void get().loadProviders()
                 await get().refreshSessions()
                 const current = get().currentId ?? new URLSearchParams(location.search).get('session') ?? undefined
                 if (current) await get().select(current)
@@ -205,8 +221,9 @@ export const useStore = create<State & Actions>()(
         let id = get().currentId
         try {
           if (!id) {
-            const { cwd, mode, plan } = get().nextSession
-            await get().create({ ...(cwd ? { cwd } : {}), mode, plan })
+            const { cwd, mode, plan, model } = get().nextSession
+            const selection = model ?? get().info?.selection
+            await get().create({ ...(cwd ? { cwd } : {}), mode, plan, ...(selection ? { model: selection } : {}) })
             id = get().currentId
           }
           if (id) await rpc().call('session/send', { sessionId: id, text })
@@ -299,6 +316,72 @@ export const useStore = create<State & Actions>()(
 
       setDraft(text) {
         set({ draft: text })
+      },
+
+      async loadProviders() {
+        try {
+          set({ providers: await rpc().call('models/providers', {}) })
+        } catch (error) {
+          fail(error)
+        }
+      },
+
+      async fetchModels(provider, refresh) {
+        set((s) => {
+          s.modelLists[provider] = { models: s.modelLists[provider]?.models ?? [], loading: true }
+        })
+        try {
+          const models = await rpc().call('models/list', { provider, ...(refresh ? { refresh } : {}) })
+          set((s) => {
+            s.modelLists[provider] = { models, loading: false }
+          })
+        } catch (error) {
+          set((s) => {
+            s.modelLists[provider] = { models: s.modelLists[provider]?.models ?? [], loading: false, error: error instanceof Error ? error.message : String(error) }
+          })
+        }
+      },
+
+      async saveKey(provider, apiKey, baseURL) {
+        const providers = await rpc().call('models/setKey', { provider, apiKey, ...(baseURL !== undefined ? { baseURL } : {}) })
+        set((s) => {
+          s.providers = providers
+          delete s.modelLists[provider]
+        })
+      },
+
+      async addCustom(input) {
+        set({ providers: await rpc().call('models/addCustom', input) })
+      },
+
+      async removeCustom(provider) {
+        set({ providers: await rpc().call('models/removeCustom', { provider }) })
+        set((s) => {
+          if (s.nextSession.model?.provider === provider) delete s.nextSession.model
+        })
+        const info = await rpc().call('server/info', {})
+        set({ info })
+      },
+
+      async chooseModel(selection) {
+        const id = get().currentId
+        try {
+          if (id) {
+            const status = await rpc().call('session/setModel', { sessionId: id, ...selection })
+            set((s) => {
+              const session = s.open[id]
+              if (session) session.status = status
+            })
+            return
+          }
+          set((s) => {
+            s.nextSession.model = selection
+            if (s.info) s.info.selection = selection
+          })
+          await rpc().call('models/setDefault', selection)
+        } catch (error) {
+          fail(error)
+        }
       },
 
       setNextSession(patch) {

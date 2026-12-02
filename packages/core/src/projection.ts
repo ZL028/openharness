@@ -40,8 +40,24 @@ function offloadImages<T extends UserBlock>(blocks: T[]): T[] {
   })
 }
 
+/** Sessions without a logged selection ran on DeepSeek. */
+export const DEFAULT_PROVIDER_ID = 'deepseek'
+
+/** seq of the last switch to a different provider; thinking before it is dropped. */
+function thinkingCutoff(events: readonly SessionEvent[]): number {
+  let provider = DEFAULT_PROVIDER_ID
+  let cutoff = -1
+  for (const event of events) {
+    if (event.type !== 'model_switch' || event.provider === provider) continue
+    provider = event.provider
+    cutoff = event.seq
+  }
+  return cutoff
+}
+
 export function deriveMessages(events: readonly SessionEvent[]): Message[] {
   const cutoff = imageCutoff(events)
+  const thinkingBefore = thinkingCutoff(events)
   let messages: Message[] = []
   let pending: UserBlock[] = []
   let open: ToolUseBlock[] = []
@@ -81,13 +97,15 @@ export function deriveMessages(events: readonly SessionEvent[]): Message[] {
         pending.push(...(event.seq < cutoff ? offloadImages([block]) : [block]))
         break
       }
-      case 'assistant_message':
-        if (event.content.length === 0) break
+      case 'assistant_message': {
+        const content = event.seq < thinkingBefore ? event.content.filter((block) => block.type !== 'thinking') : event.content
+        if (content.length === 0) break
         repair()
         flush()
-        messages.push({ role: 'assistant', content: event.content })
-        open = event.content.filter((block): block is ToolUseBlock => block.type === 'tool_use')
+        messages.push({ role: 'assistant', content })
+        open = content.filter((block): block is ToolUseBlock => block.type === 'tool_use')
         break
+      }
       case 'compaction':
         messages = []
         pending = [{ type: 'text', text: compactionPreamble(event.summary) }]

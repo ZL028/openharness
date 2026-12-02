@@ -40,6 +40,7 @@ export interface SessionStatus {
   running: boolean
   planMode: boolean
   mode: PermissionModeName
+  provider: string
   model: string
   effort: string
   contextTokens: number
@@ -111,4 +112,40 @@ export interface ServerInfo {
   model: string
   effort: string
   platform: string
+  /** Default model for new sessions. */
+  selection: ModelSelectionView
+}
+
+export type ProtocolName = 'anthropic' | 'openai-chat' | 'openai-responses' | 'gemini'
+export type EffortName = 'low' | 'high' | 'max'
+
+export interface ModelSelectionView {
+  provider: string
+  model: string
+  thinking: boolean
+  effort: EffortName
+}
+
+export interface ModelInfoView {
+  id: string
+  name?: string
+  contextWindow?: number
+  thinking?: boolean
+  vision?: boolean
+}
+
+/** A model provider as the UI sees it. The API key itself is never sent, only a masked hint. */
+export interface ProviderView {
+  id: string
+  name: string
+  protocol: ProtocolName
+  baseURL: string
+  custom: boolean
+  hasKey: boolean
+  keyHint: string | null
+  keyOptional: boolean
+  keyFromEnv: boolean
+  thinking: boolean
+  models: ModelInfoView[]
+  keyURL?: string
 }

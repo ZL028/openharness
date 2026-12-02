@@ -103,7 +103,7 @@ You are a subagent working for another agent. Complete the task in the prompt, t
  */
 export class Agent {
   readonly session: Session
-  readonly #options: AgentOptions
+  #options: AgentOptions
   readonly #tools = new Map<string, ToolDefinition>()
   readonly #toolSpecs: ToolSpec[]
   readonly #inbox: Array<{ content: UserBlock[]; source: 'steer' | 'system' }> = []
@@ -157,6 +157,36 @@ export class Agent {
     this.session.append({ type: 'plan_mode', active })
     this.session.append({ type: 'user_message', content: [{ type: 'text', text: active ? PLAN_MODE_ON : PLAN_MODE_OFF }], source: 'system' })
     this.#emit({ type: 'plan_mode', active })
+  }
+
+  get model(): string {
+    return this.#options.model
+  }
+
+  get thinking(): boolean {
+    return this.#options.thinking ?? true
+  }
+
+  get effort(): ReasoningEffort | undefined {
+    return this.#options.effort
+  }
+
+  /**
+   * Switches model / provider from the next request on (a running turn picks it up at its
+   * next step). The system prompt and tools are unchanged; only the request target moves.
+   */
+  setModel(selection: { providerId: string; provider: ModelProvider; model: string; thinking: boolean; effort?: ReasoningEffort | undefined; compactAt?: number }): void {
+    const { providerId, provider, model, thinking, effort, compactAt } = selection
+    const compaction = compactAt && this.#options.compaction ? { compaction: { ...this.#options.compaction, autoThresholdTokens: compactAt } } : {}
+    this.#options = { ...this.#options, provider, model, thinking, ...(effort ? { effort } : {}), ...compaction }
+    if (!effort) delete this.#options.effort
+    this.session.append({ type: 'model_switch', provider: providerId, model, thinking, ...(effort ? { effort } : {}) })
+  }
+
+  /** Context size that triggers automatic compaction (undefined when auto compaction is off). */
+  get compactAt(): number | undefined {
+    const compaction = this.#options.compaction
+    return compaction ? compaction.autoThresholdTokens : undefined
   }
 
   /** Input tokens of the latest request since the last compaction: the current context size. */

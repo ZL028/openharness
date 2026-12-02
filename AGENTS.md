@@ -4,7 +4,7 @@ OpenHarness is a TypeScript pnpm monorepo (Node 24+). Packages export their `src
 
 ## Layout
 
-- `packages/llm` — model types (Anthropic Messages shapes), DeepSeek streaming adapter, retry, `ScriptedProvider` for tests
+- `packages/llm` — model types (Anthropic Messages shapes), protocol adapters (`anthropic.ts` incl. DeepSeek, `openai-chat.ts`, `openai-responses.ts`, `gemini.ts`), provider presets (`providers.ts`), retry, `ScriptedProvider` for tests. Adapters must drop thinking blocks whose signature belongs to another provider (`oai:` / `gemini:` prefixes)
 - `packages/core` — `Agent` loop, `Session` event log + `JsonlSessionStore`, `deriveMessages` projection, tool pipeline, `PermissionGate`, guards, plan mode + `subagent` / `exit_plan_mode` tools, compaction, system prompt
 - `packages/tools` — built-in tools (shell, read, write, edit, glob, grep, todo_write, ask_user_question)
 - `packages/mcp` — MCP config (`~/.openharness/mcp.json`, `<cwd>/.openharness/mcp.json`), `McpManager`, MCP tools as agent tools
@@ -40,6 +40,7 @@ On Windows use PowerShell; `bash` may point to an unusable WSL.
 - `run_code` programs run in a `node --permission` child (read access to the runner file only); keep every side effect behind `agent.callTool` so approvals apply.
 - The web RPC socket must stay token- and Origin-checked; never expose agent control without both.
 - History and live updates must render through the same `applyEvent` reducer: add new UI-visible events to `WireEvent`, `toWire` and `snapshotEvents` together.
+- API keys live only in `~/.openharness/models.json` (`apps/cli/src/models.ts`); RPCs return `ProviderView` with a masked hint, never the key. Model changes are logged as `model_switch`.
 - Mode changes (plan mode, etc.) are announced with a `source: 'system'` user message, never by editing the system prompt.
 - If a replay test fails after an intended change to projection or tool output, re-record with `pnpm record` and commit the cassettes; cassettes must not contain local paths or keys.
 - New tools: define with `defineTool` + zod schema, declare `permission()` for side effects, add tests in `packages/tools/test`.

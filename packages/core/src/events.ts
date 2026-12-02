@@ -1,4 +1,4 @@
-import type { AssistantBlock, StopReason, ToolResultContent, Usage, UserBlock } from '@openharness/llm'
+import type { AssistantBlock, ReasoningEffort, StopReason, ToolResultContent, Usage, UserBlock } from '@openharness/llm'
 
 export const SESSION_FORMAT_VERSION = 1
 
@@ -17,6 +17,12 @@ export type SessionEventBody =
   | { type: 'session_title'; title: string }
   /** Pinned sessions are listed first. Log-only. */
   | { type: 'session_pinned'; pinned: boolean }
+  /**
+   * Model selection from this point on (also logged once at creation). After a switch to a
+   * different provider, earlier thinking blocks are no longer sent: their signatures are
+   * provider-specific.
+   */
+  | { type: 'model_switch'; provider: string; model: string; thinking: boolean; effort?: ReasoningEffort }
   | { type: 'turn_start'; turn: number }
   /** `system` messages are harness notices (mode changes, reminders) rendered as <system-reminder> text. */
   | { type: 'user_message'; content: UserBlock[]; source: 'user' | 'steer' | 'system' }

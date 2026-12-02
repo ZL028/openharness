@@ -7,6 +7,7 @@ import type {
   InteractionRequest,
   InteractionResponse,
   McpServerView,
+  ModelSelectionView,
   NotificationName,
   Notifications,
   PermissionModeName,
@@ -17,7 +18,8 @@ import type {
   WireEvent,
 } from '@openharness/protocol'
 import type { RunConfig } from '../config.ts'
-import { createRuntime, sessionStore, type Runtime } from '../runtime.ts'
+import type { ModelRegistry } from '../models.ts'
+import { createRuntime, modelRegistry, sessionStore, type Runtime } from '../runtime.ts'
 import { snapshotEvents, toWire } from './wire.ts'
 
 export type Broadcast = <N extends NotificationName>(method: N, params: Notifications[N]) => void
@@ -56,11 +58,23 @@ export class SessionHub {
   readonly #live = new Map<string, LiveSession>()
   readonly #opening = new Map<string, Promise<LiveSession>>()
   readonly #pending = new Map<string, Pending>()
+  readonly registry: ModelRegistry
 
-  constructor(options: { config: RunConfig; broadcast: Broadcast; provider?: ModelProvider }) {
+  constructor(options: { config: RunConfig; broadcast: Broadcast; provider?: ModelProvider; registry?: ModelRegistry }) {
     this.#config = options.config
     this.#broadcast = options.broadcast
     this.#provider = options.provider
+    this.registry = options.registry ?? modelRegistry(options.config)
+  }
+
+  async setModel(sessionId: string, selection: ModelSelectionView): Promise<SessionStatus> {
+    const live = await this.#ensure(sessionId)
+    try {
+      live.runtime.switchModel(selection)
+    } catch (error) {
+      throw new HubError(error instanceof Error ? error.message : String(error), 'invalid')
+    }
+    return this.#status(sessionId)
   }
 
   list(): SessionSummaryView[] {
@@ -69,10 +83,15 @@ export class SessionHub {
       .map((s) => ({ ...s, running: this.#live.get(s.id)?.runtime.agent.running ?? false }))
   }
 
-  async create(params: { cwd?: string; mode?: PermissionModeName; plan?: boolean }): Promise<SessionOpened> {
+  async create(params: { cwd?: string; mode?: PermissionModeName; plan?: boolean; model?: ModelSelectionView }): Promise<SessionOpened> {
     const cwd = resolve(params.cwd?.trim() || this.#config.cwd)
     if (!existsSync(cwd) || !statSync(cwd).isDirectory()) throw new HubError(`目录不存在：${cwd}`, 'invalid')
-    const live = await this.#start({ ...this.#config, cwd, mode: params.mode ?? this.#config.mode, plan: false })
+    let live: LiveSession
+    try {
+      live = await this.#start({ ...this.#config, cwd, mode: params.mode ?? this.#config.mode, plan: false }, undefined, params.model)
+    } catch (error) {
+      throw new HubError(error instanceof Error ? error.message : String(error), 'invalid')
+    }
     if (params.plan) live.runtime.agent.setPlanMode(true)
     this.#broadcast('session/listChanged', {})
     return this.#opened(live)
@@ -215,11 +234,13 @@ export class SessionHub {
     return promise
   }
 
-  async #start(config: RunConfig, resume?: string): Promise<LiveSession> {
+  async #start(config: RunConfig, resume?: string, selection?: ModelSelectionView): Promise<LiveSession> {
     let sessionId = resume ?? ''
     const runtime = await createRuntime({
       config,
+      registry: this.registry,
       ...(resume ? { resume } : {}),
+      ...(selection ? { selection } : {}),
       ...(this.#provider ? { provider: this.#provider } : {}),
       approvalHandler: (request, signal) => this.#approval(sessionId, request, signal),
       interaction: this.#interaction(() => sessionId),
@@ -266,10 +287,11 @@ export class SessionHub {
       running: agent.running,
       planMode: agent.planMode,
       mode: permissions.mode,
-      model: this.#config.model,
-      effort: this.#config.thinking ? this.#config.effort : 'off',
+      provider: live.runtime.selection.provider,
+      model: agent.model,
+      effort: agent.thinking ? (agent.effort ?? 'high') : 'off',
       contextTokens: agent.contextTokens(),
-      compactAt: this.#config.compactThreshold,
+      compactAt: agent.compactAt ?? 0,
     }
   }
 

@@ -15,7 +15,8 @@
 - **Windows 桌面操作**（`--desktop`）：`desktop_windows` / `desktop_inspect` / `desktop_screenshot` / `desktop_click` / `desktop_type` / `desktop_key` / `desktop_launch`。以 UI 自动化（无障碍树）为主、截图（DeepSeek 视觉）兜底；读取类免审批，操作类需要审批（完全放开模式除外）。辅助进程基于 Windows 自带的 PowerShell 5.1 与 .NET Framework，无需安装任何东西；中文等非 ASCII 文本通过剪贴板粘贴（避开输入法干扰），粘贴后恢复原剪贴板。
 - **截图卸载**：上下文里的图片超过 8 张时，批量把较早的截图替换为占位文字、只保留最新 4 张，既控制 token，又让缓存前缀很少变化。
 
-- **Web 界面**：`openharness web` 启动本机服务并打开浏览器。流式对话（代码块带语言标签和复制按钮，长会话虚拟滚动）、可折叠的思考过程（显示耗时）、按类型配图标的工具卡片（命令、带行号的文件 diff、截图缩略图、子智能体活动），连续多个工具调用自动折叠成一组；审批 / 计划评审 / 提问卡片，输入框上方固定提示条，审批支持 Y / A / N 快捷键，窗口在后台时闪烁标题并可发系统通知；`/` 命令菜单、执行计时与 Esc 停止；会话搜索、按日期分组、重命名、删除；待办、实时终端（xterm.js）、会话统计（token、缓存命中、估算费用、各工具耗时）三个面板；亮色 / 暗色 / 跟随系统、字号可调，侧栏与面板可收起，窄屏下侧栏为抽屉。多个标签页同步，任一标签页都能答复审批。
+- **Web 界面**：`openharness web` 启动本机服务并打开浏览器。克制的毛玻璃风格（玻璃只用于侧栏、输入框、菜单等悬浮层，阅读区保持实底；Windows 11 桌面版直接用系统亚克力材质）。新对话是居中的输入框，发出第一条消息后平滑移到底部；工作区、权限、计划模式都在输入框里选。思考和工具调用以“活动流”呈现：一行一个动作（运行、读取、修改、搜索、打开网页……），连续的只读操作合并为“已探索”，执行中有流光，失败自动展开；展开后是终端样式的命令输出、带行号的 diff、截图缩略图。右侧对话导航条可跳到任意一轮；会话支持搜索、置顶、重命名、删除；输入框旁的上下文圆环显示离自动压缩还有多远；审批有固定提示条和 Y / A / N 快捷键。多个标签页同步，任一标签页都能答复审批。
+- **多模型**：内置 DeepSeek、Claude、OpenAI、Gemini、通义千问、Kimi、智谱 GLM、豆包、MiniMax、硅基流动、OpenRouter、Ollama，也可添加任意自定义接入。按协议实现四个适配器（Anthropic Messages、OpenAI Chat Completions、OpenAI Responses、Gemini），各家思考参数统一成“关 / 低 / 中 / 高”。会话中途可换模型，记为 `model_switch` 事件；换到别家服务商时，旧的思考签名不再发送。
 
 - **ReAct 主循环**：原生工具调用 + 思考模式；一步可并行多个只读工具调用；执行中可插话（steer）。
 - **只追加的事件日志**：每个会话一个 JSONL 文件，是唯一数据来源。模型看到的每次请求都能从日志完整还原，支持恢复、继续、审计。
@@ -78,6 +79,13 @@ pnpm oh sessions
 
 API Key 也可以放在 `~/.openharness/.env`。会话保存在 `~/.openharness/sessions/`（可用 `OPENHARNESS_HOME` 修改）。
 
+### 模型与密钥
+
+在界面左下角“设置 → 模型与密钥”里给各服务商填 API Key（或设置对应环境变量，例如 `DEEPSEEK_API_KEY`、`OPENAI_API_KEY`、`ANTHROPIC_API_KEY`、`GEMINI_API_KEY`、`DASHSCOPE_API_KEY`），也可以修改接口地址、添加自定义接入（选择协议 + 地址 + Key）。Key 只保存在本机 `~/.openharness/models.json`：不写进会话日志，也不回传浏览器，界面上只显示 `sk-…abcd` 这样的掩码。配置好 Key 后，模型列表从各家接口实时获取，也可以直接输入模型 ID。
+
+自动压缩阈值默认是所选模型上下文窗口的 80%，可用 `OPENHARNESS_COMPACT_TOKENS` 固定。命令行可用 `--provider` / `--model` 指定模型。
+
+除 DeepSeek 外，其余服务商按官方文档实现，并用离线模拟测试覆盖了请求格式、流式解析和多轮工具调用，还没有接真实接口验证。
 ### Windows 安装包
 
 `pnpm dist:desktop` 会把服务端用 esbuild 打成单个文件，连同 Web 前端、ripgrep、桌面辅助脚本和 `run_code` 运行器一起放进 NSIS 安装包，由 Electron 自带的 Node 运行，**安装后不需要另装 Node**（只有 `--browser` 的 Playwright MCP 需要 `npx`）。首次启动若没有 API Key，会自动创建并打开 `~/.openharness/.env` 供填写。国内网络可先设置 `ELECTRON_MIRROR` 与 `ELECTRON_BUILDER_BINARIES_MIRROR` 为 npmmirror 镜像。

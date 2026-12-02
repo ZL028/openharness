@@ -17,7 +17,11 @@ export function loadEnvFiles(): void {
 
 export interface RunConfig {
   cwd: string
+  /** Provider preset id (deepseek, openai, gemini, …); see packages/llm/src/providers.ts. */
+  provider: string
   model: string
+  /** Provider / model given on the command line or in the environment: overrides the saved default. */
+  modelOverride: boolean
   effort: ReasoningEffort
   thinking: boolean
   mode: PermissionMode
@@ -26,13 +30,15 @@ export interface RunConfig {
   baseURL: string | undefined
   showThinking: boolean
   plan: boolean
-  compactThreshold: number
+  /** Fixed auto-compaction threshold; undefined = 80% of the model's context window. */
+  compactThreshold: number | undefined
   browser: boolean
   desktop: boolean
 }
 
 export interface CliOptions {
   cwd?: string
+  provider?: string
   model?: string
   effort?: string
   thinking?: boolean
@@ -54,7 +60,9 @@ export function resolveConfig(options: CliOptions, interactive: boolean): RunCon
   const approval = options.approval ?? (interactive ? 'ask' : 'never')
   return {
     cwd: resolve(options.cwd ?? process.cwd()),
+    provider: options.provider ?? process.env.OPENHARNESS_PROVIDER ?? 'deepseek',
     model: options.model ?? process.env.OPENHARNESS_MODEL ?? 'deepseek-flash',
+    modelOverride: !!(options.provider ?? options.model ?? process.env.OPENHARNESS_PROVIDER ?? process.env.OPENHARNESS_MODEL),
     effort: oneOf('--effort', effort, EFFORTS),
     thinking: options.thinking ?? true,
     mode: oneOf('--mode', mode, MODES),
@@ -63,7 +71,7 @@ export function resolveConfig(options: CliOptions, interactive: boolean): RunCon
     baseURL: process.env.DEEPSEEK_BASE_URL,
     showThinking: !options.hideThinking,
     plan: options.plan ?? false,
-    compactThreshold: Number(process.env.OPENHARNESS_COMPACT_TOKENS) || 200_000,
+    compactThreshold: Number(process.env.OPENHARNESS_COMPACT_TOKENS) || undefined,
     browser: options.browser ?? process.env.OPENHARNESS_BROWSER === '1',
     desktop: options.desktop ?? process.env.OPENHARNESS_DESKTOP === '1',
   }

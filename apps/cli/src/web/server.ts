@@ -44,10 +44,21 @@ const MIME: Record<string, string> = {
 
 const mode = z.enum(['read-only', 'workspace-write', 'full-access'])
 const sessionId = z.string().min(1)
+const providerId = z.string().min(1).max(100)
+const selection = z.object({ provider: providerId, model: z.string().min(1).max(200), thinking: z.boolean(), effort: z.enum(['low', 'high', 'max']) })
+const protocol = z.enum(['anthropic', 'openai-chat', 'openai-responses', 'gemini'])
+const httpURL = z.string().max(2048).regex(/^https?:\/\//i, '必须是 http(s) 地址')
 const paramSchemas: { [M in MethodName]: z.ZodType<Methods[M]['params']> } = {
   'server/info': z.object({}).strict() as z.ZodType<Record<string, never>>,
   'session/list': z.object({}).strict() as z.ZodType<Record<string, never>>,
-  'session/create': z.object({ cwd: z.string().optional(), mode: mode.optional(), plan: z.boolean().optional() }),
+  'session/create': z.object({ cwd: z.string().optional(), mode: mode.optional(), plan: z.boolean().optional(), model: selection.optional() }),
+  'session/setModel': selection.extend({ sessionId }),
+  'models/providers': z.object({}).strict() as z.ZodType<Record<string, never>>,
+  'models/list': z.object({ provider: providerId, refresh: z.boolean().optional() }),
+  'models/setKey': z.object({ provider: providerId, apiKey: z.string().max(4096).nullable(), baseURL: httpURL.nullable().optional() }),
+  'models/addCustom': z.object({ name: z.string().min(1).max(80), protocol, baseURL: httpURL, apiKey: z.string().max(4096).optional(), contextWindow: z.number().int().min(1000).max(100_000_000).optional() }),
+  'models/removeCustom': z.object({ provider: providerId }),
+  'models/setDefault': selection,
   'session/open': z.object({ sessionId }),
   'session/send': z.object({ sessionId, text: z.string().min(1) }),
   'session/cancel': z.object({ sessionId }),
@@ -126,7 +137,44 @@ export async function startWebServer(options: WebServerOptions): Promise<WebServ
     const p = params as Record<string, never> & Methods['session/send']['params'] & Methods['session/create']['params']
     switch (method) {
       case 'server/info':
-        return { version: '0.1.0', defaultCwd: options.config.cwd, model: options.config.model, effort: options.config.thinking ? options.config.effort : 'off', platform: process.platform }
+        return {
+          version: '0.1.0',
+          defaultCwd: options.config.cwd,
+          model: options.config.model,
+          effort: options.config.thinking ? options.config.effort : 'off',
+          platform: process.platform,
+          selection: hub.registry.defaultSelection(options.config.modelOverride),
+        }
+      case 'session/setModel': {
+        const { sessionId: id, ...sel } = params as Methods['session/setModel']['params']
+        return hub.setModel(id, sel)
+      }
+      case 'models/providers':
+        return hub.registry.views()
+      case 'models/list': {
+        const q = params as Methods['models/list']['params']
+        try {
+          return await hub.registry.models(q.provider, q.refresh)
+        } catch (error) {
+          throw new HubError(error instanceof Error ? error.message : String(error), 'invalid')
+        }
+      }
+      case 'models/setKey': {
+        const q = params as Methods['models/setKey']['params']
+        hub.registry.setKey(q.provider, q.apiKey, q.baseURL)
+        return hub.registry.views()
+      }
+      case 'models/addCustom':
+        hub.registry.addCustom(params as Methods['models/addCustom']['params'])
+        return hub.registry.views()
+      case 'models/removeCustom':
+        hub.registry.removeCustom((params as Methods['models/removeCustom']['params']).provider)
+        return hub.registry.views()
+      case 'models/setDefault': {
+        const sel = params as Methods['models/setDefault']['params']
+        hub.registry.setDefaultSelection(sel)
+        return sel
+      }
       case 'session/list':
         return hub.list()
       case 'session/create':

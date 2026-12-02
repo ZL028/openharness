@@ -5,6 +5,7 @@ import { useEffect, useState } from 'react'
 import styles from './App.module.css'
 import { Composer } from './components/Composer.tsx'
 import { InteractionCard } from './components/InteractionCard.tsx'
+import { ModelsDialog } from './components/ModelsDialog.tsx'
 import { PendingBar, useAttention } from './components/PendingBar.tsx'
 import { SidePanel, type PanelTab } from './components/SidePanel.tsx'
 import { Sidebar } from './components/Sidebar.tsx'
@@ -81,6 +82,7 @@ export function App() {
         <LayoutGroup>{session ? <SessionView onOpenStats={openStats} /> : <Home onOpenStats={openStats} />}</LayoutGroup>
       </main>
       {session && panelOpen && <SidePanel tab={tab} onTab={setTab} />}
+      <ModelsDialog />
     </div>
   )
 }

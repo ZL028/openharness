@@ -1,4 +1,5 @@
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
+import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { ScriptedProvider } from '@openharness/llm'
@@ -160,6 +161,30 @@ describe('web server', () => {
     expect((await client.call('fs/listDirs', {})).dirs.length).toBeGreaterThan(0)
     await expect(client.call('fs/listDirs', { path: join(workspace, 'picker', 'file.txt') })).rejects.toThrow()
     client.close()
+  })
+
+  it('manages provider keys without ever returning them, and lists models from the provider API', async () => {
+    const fake = createServer((req, res) => {
+      res.setHeader('content-type', 'application/json')
+      res.end(JSON.stringify(req.headers.authorization === 'Bearer sk-test-1234567890' ? { data: [{ id: 'local-model', context_length: 8192 }] } : { error: 'bad key' }))
+    })
+    await new Promise<void>((r) => fake.listen(0, '127.0.0.1', r))
+    const port = (fake.address() as { port: number }).port
+    const client = await TestClient.connect(rpcUrl())
+    const views = await client.call('models/addCustom', { name: 'My Gateway', protocol: 'openai-chat', baseURL: `http://127.0.0.1:${port}/v1`, apiKey: 'sk-test-1234567890' })
+    const custom = views.find((v) => v.name === 'My Gateway')!
+    expect(custom).toMatchObject({ custom: true, hasKey: true, keyHint: 'sk-…7890' })
+    expect(JSON.stringify(await client.call('models/providers', {}))).not.toContain('sk-test-1234567890')
+    expect(await client.call('models/list', { provider: custom.id })).toEqual([{ id: 'local-model', contextWindow: 8192 }])
+    await client.call('models/setDefault', { provider: custom.id, model: 'local-model', thinking: false, effort: 'high' })
+    expect((await client.call('server/info', {})).selection).toEqual({ provider: custom.id, model: 'local-model', thinking: false, effort: 'high' })
+    const removed = await client.call('models/setKey', { provider: custom.id, apiKey: null })
+    expect(removed.find((v) => v.id === custom.id)?.hasKey).toBe(false)
+    await client.call('models/removeCustom', { provider: custom.id })
+    expect((await client.call('server/info', {})).selection.provider).toBe('deepseek')
+    await expect(client.call('models/addCustom', { name: 'x', protocol: 'openai-chat', baseURL: 'file:///etc' })).rejects.toThrow()
+    client.close()
+    fake.close()
   })
 
   it('validates params and reports unknown sessions', async () => {

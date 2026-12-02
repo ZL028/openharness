@@ -35,7 +35,8 @@ const program = new Command()
 function withRunOptions(command: Command): Command {
   return command
     .option('-C, --cwd <dir>', '工作目录（默认当前目录）')
-    .option('-m, --model <model>', '模型（默认 deepseek-flash）')
+    .option('--provider <id>', '模型服务商：deepseek | openai | anthropic | gemini | qwen | moonshot | zhipu | doubao | ollama …（默认 deepseek，或界面中保存的默认值）')
+  .option('-m, --model <model>', '模型（默认 deepseek-flash）')
     .option('-e, --effort <effort>', '思考强度：low | high | max（默认 high）')
     .option('--no-thinking', '关闭思考模式')
     .option('--mode <mode>', '权限模式：read-only | workspace-write | full-access（默认 workspace-write）')
@@ -147,6 +148,7 @@ program
   .command('web')
   .description('启动 Web 界面（本机服务 + 浏览器）')
   .option('-C, --cwd <dir>', '新会话的默认工作目录（默认当前目录）')
+  .option('--provider <id>', '模型服务商：deepseek | openai | anthropic | gemini | qwen | moonshot | zhipu | doubao | ollama …（默认 deepseek，或界面中保存的默认值）')
   .option('-m, --model <model>', '模型（默认 deepseek-flash）')
   .option('-e, --effort <effort>', '思考强度：low | high | max（默认 high）')
   .option('--no-thinking', '关闭思考模式')
@@ -159,7 +161,6 @@ program
   .option('--dev', '允许 Vite 开发服务器（http://localhost:5173）连接')
   .action(async (options: CliOptions & { port: string; host: string; open: boolean; dev?: boolean }) => {
     const config = { ...resolveConfig(options, true), approval: 'ask' as const }
-    if (!config.apiKey) throw new Error('缺少 DEEPSEEK_API_KEY：请在环境变量、~/.openharness/.env 或当前目录的 .env 中设置')
     const devOrigins = ['http://localhost:5173', 'http://127.0.0.1:5173']
     const server = await startWebServer({
       config,
@@ -267,7 +268,7 @@ async function start(config: RunConfig, options: SessionOptions, interactive: bo
       renderer.notice(styleText('yellow', `请求失败，${Math.round(delayMs / 1000)}s 后重试（第 ${attempt} 次）：${error instanceof Error ? error.message : String(error)}`)),
   })
   renderer.notice(
-    styleText('gray', `${runtime.resumed ? '恢复会话' : '新会话'} ${runtime.session.id} · ${config.model} · 思考 ${config.thinking ? config.effort : '关'} · ${config.mode} · 审批 ${config.approval}\n目录 ${runtime.session.meta.cwd}`),
+    styleText('gray', `${runtime.resumed ? '恢复会话' : '新会话'} ${runtime.session.id} · ${runtime.selection.provider}/${runtime.selection.model} · 思考 ${runtime.selection.thinking ? runtime.selection.effort : '关'} · ${config.mode} · 审批 ${config.approval}\n目录 ${runtime.session.meta.cwd}`),
   )
   if (config.plan) runtime.agent.setPlanMode(true)
   for (const error of runtime.mcp.errors) renderer.notice(styleText('red', `MCP 配置错误：${error}`))
