@@ -1,12 +1,12 @@
 import type { SessionSummaryView } from '@openharness/protocol'
 import clsx from 'clsx'
-import { Ellipsis, PanelLeftClose, Pencil, Pin, PinOff, Search, SquarePen, Trash2 } from 'lucide-react'
+import { Ellipsis, PanelLeftClose, Pencil, Pin, PinOff, Search, Settings2, SquarePen, Trash2 } from 'lucide-react'
 import { AlertDialog, DropdownMenu } from 'radix-ui'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useSettings } from '../settings.ts'
 import { useStore } from '../store.ts'
 import styles from '../App.module.css'
-import { SettingsButton } from './Settings.tsx'
+import { openSettings } from './SettingsDialog.tsx'
 
 function groupOf(iso: string): string {
   const day = new Date(iso)
@@ -88,7 +88,9 @@ export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
         ))}
       </div>
       <div className={styles.sidebarFooter}>
-        <SettingsButton />
+        <button type="button" className={styles.footerButton} onClick={() => openSettings()}>
+          <Settings2 size={15} /> 设置
+        </button>
       </div>
     </aside>
   )

@@ -4,9 +4,9 @@ import { LayoutGroup, motion } from 'motion/react'
 import { useEffect, useRef, useState } from 'react'
 import styles from './App.module.css'
 import { Composer } from './components/Composer.tsx'
-import { InteractionCard } from './components/InteractionCard.tsx'
-import { ModelsDialog } from './components/ModelsDialog.tsx'
-import { PendingBar, useAttention } from './components/PendingBar.tsx'
+import { ActionSheet } from './components/InteractionCard.tsx'
+import { SettingsDialog } from './components/SettingsDialog.tsx'
+import { useAttention } from './components/PendingBar.tsx'
 import { SidePanel, type PanelTab } from './components/SidePanel.tsx'
 import { Sidebar } from './components/Sidebar.tsx'
 import { Timeline } from './components/Timeline.tsx'
@@ -85,7 +85,7 @@ export function App() {
         <LayoutGroup>{session ? <SessionView onOpenStats={openStats} /> : <Home onOpenStats={openStats} />}</LayoutGroup>
       </main>
       {session && panelOpen && <SidePanel tab={tab} onTab={setTab} />}
-      <ModelsDialog />
+      <SettingsDialog />
     </div>
   )
 }
@@ -121,13 +121,11 @@ function SessionView({ onOpenStats }: { onOpenStats: () => void }) {
   const requests = Object.values(pending).filter((r) => r.sessionId === session.id)
   return (
     <div className={styles.sessionView} style={{ '--composer-h': `${composerHeight}px` } as React.CSSProperties}>
-      <Timeline items={session.timeline.items} running={session.timeline.running} onRegenerate={() => void regenerate()}>
-        {requests.map((request) => (
-          <InteractionCard key={request.requestId} request={request} onRespond={(response) => void respond(request.requestId, response)} />
-        ))}
-      </Timeline>
+      <Timeline items={session.timeline.items} running={session.timeline.running} onRegenerate={() => void regenerate()} />
       <div ref={bottom} className={styles.bottom}>
-        <PendingBar requests={requests} />
+        <div>
+          <ActionSheet requests={requests} onRespond={(id, response) => void respond(id, response)} />
+        </div>
         <motion.div layoutId="composer" transition={COMPOSER_SPRING}>
           <Composer onOpenStats={onOpenStats} />
         </motion.div>

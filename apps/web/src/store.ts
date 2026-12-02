@@ -3,6 +3,7 @@ import {
   emptyTimeline,
   PROTOCOL_VERSION,
   type AppSettingsView,
+  type EffortName,
   type InteractionRequest,
   type InteractionResponse,
   type NotificationName,
@@ -64,6 +65,9 @@ interface Actions {
   saveKey(provider: string, apiKey: string | null, baseURL?: string | null): Promise<void>
   addCustom(input: { name: string; protocol: ProtocolName; baseURL: string; apiKey?: string; contextWindow?: number }): Promise<void>
   removeCustom(provider: string): Promise<void>
+  addModel(provider: string, model: string): Promise<void>
+  removeModel(provider: string, model: string): Promise<void>
+  setCapabilities(provider: string, model: string, capabilities: { efforts?: EffortName[]; canDisable?: boolean; fast?: boolean } | null): Promise<void>
   /** Current session: switch from the next request on. Home page: model for the next new session (saved as default). */
   chooseModel(selection: ModelSelectionView): Promise<void>
   send(text: string): Promise<void>
@@ -381,6 +385,27 @@ export const useStore = create<State & Actions>()(
         })
         const info = await rpc().call('server/info', {})
         set({ info })
+      },
+
+      async addModel(provider, model) {
+        const models = await rpc().call('models/addModel', { provider, model })
+        set((s) => {
+          s.modelLists[provider] = { models, loading: false }
+        })
+      },
+
+      async removeModel(provider, model) {
+        const models = await rpc().call('models/removeModel', { provider, model })
+        set((s) => {
+          s.modelLists[provider] = { models, loading: false }
+        })
+      },
+
+      async setCapabilities(provider, model, capabilities) {
+        const models = await rpc().call('models/setCapabilities', { provider, model, capabilities })
+        set((s) => {
+          s.modelLists[provider] = { models, loading: false }
+        })
       },
 
       async chooseModel(selection) {

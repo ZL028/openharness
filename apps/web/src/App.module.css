@@ -1163,17 +1163,16 @@
 .modelButton {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: 6px;
   height: 28px;
-  padding: 0 9px;
+  padding: 0 8px 0 10px;
   border: 0;
   border-radius: 999px;
   background: none;
   color: var(--text-muted);
   font-size: 12.5px;
-  max-width: 220px;
+  max-width: 260px;
   white-space: nowrap;
-  overflow: hidden;
   transition: background 0.15s, color 0.15s;
 }
 
@@ -1182,43 +1181,543 @@
   color: var(--text);
 }
 
-.modelThinking {
-  color: var(--plan);
+.modelButtonName {
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
-.modelPicker {
-  width: 560px;
-  max-width: calc(100vw - 32px);
-  padding: 8px !important;
+.modelButtonLevel {
+  font-size: 11.5px;
+  color: var(--text-faint);
+  padding-left: 6px;
+  border-left: 1px solid var(--border-strong);
 }
 
-.modelColumns {
+.toast {
+  position: absolute;
+  right: 48px;
+  bottom: calc(100% + 10px);
+  padding: 5px 11px;
+  border-radius: 999px;
+  font-size: 12px;
+  background: var(--glass-strong);
+  backdrop-filter: var(--blur);
+  border: 1px solid var(--glass-border);
+  box-shadow: var(--glass-highlight), var(--shadow-lg);
+  animation: pop 0.2s var(--spring);
+  pointer-events: none;
+}
+
+.modelPanel {
+  width: 320px;
+  padding: 0 !important;
+  overflow: hidden;
+}
+
+/* Two pages side by side; the list slides in like an iOS navigation push. */
+.pages {
   display: flex;
-  gap: 8px;
-  height: 320px;
+  width: 200%;
+  transition: transform 0.32s var(--ease);
 }
 
-.providerList {
-  width: 190px;
+.pages[data-page='models'] {
+  transform: translateX(-50%);
+}
+
+.page {
+  width: 50%;
   flex: none;
+  padding: 6px;
+  display: flex;
+  flex-direction: column;
+}
+
+.panelRow,
+.panelRowStatic {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 42px;
+  padding: 0 10px 0 12px;
+  border: 0;
+  border-radius: 12px;
+  background: none;
+  font-size: 13.5px;
+  text-align: left;
+  color: var(--text);
+}
+
+.panelRow {
+  transition: background 0.12s;
+}
+
+.panelValue {
+  margin-left: auto;
+  color: var(--text-muted);
+  font-size: 13px;
+  max-width: 170px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.panelChevron {
+  color: var(--text-faint);
+  flex: none;
+}
+
+.panelLabel {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.35;
+}
+
+.panelLabel small {
+  font-size: 11.5px;
+  color: var(--text-faint);
+}
+
+.panelLabel + .switch {
+  margin-left: auto;
+}
+
+.panelDivider {
+  height: 1px;
+  margin: 2px 12px;
+  background: var(--border);
+}
+
+.panelBlock {
+  padding-bottom: 6px;
+}
+
+.panelNote {
+  margin: 4px 12px 6px;
+  font-size: 11.5px;
+  color: var(--text-faint);
+}
+
+.pageHead {
+  display: flex;
+  align-items: center;
+  height: 40px;
+  padding: 0 6px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.pageHead > span {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+}
+
+.page:last-child {
+  position: relative;
+}
+
+.backButton {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font-size: 13px;
+  padding: 4px 6px;
+  border-radius: 8px;
+}
+
+.pageScroll {
+  max-height: 340px;
   overflow-y: auto;
-  padding-right: 6px;
+  padding: 0 2px 4px;
+}
+
+.groupHead {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 10px 10px 4px;
+  font-size: 11.5px;
+  color: var(--text-faint);
+}
+
+.modelRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 7px 10px;
+  border: 0;
+  border-radius: 10px;
+  background: none;
+  text-align: left;
+  font-size: 13px;
+  transition: background 0.12s;
+}
+
+.check {
+  margin-left: auto;
+  color: var(--accent);
+  flex: none;
+}
+
+.manageRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 4px 0 0;
+  padding: 10px 12px;
+  border: 0;
+  border-top: 1px solid var(--border);
+  background: none;
+  color: var(--accent);
+  font-size: 13px;
+  text-align: left;
+}
+
+.spin {
+  animation: ringSpin 0.9s linear infinite;
+}
+
+@media (hover: hover) {
+  .modelButton:hover,
+  .panelRow:hover,
+  .modelRow:hover {
+    background: var(--surface-3);
+  }
+
+  .modelButton:hover {
+    color: var(--text);
+  }
+
+  .backButton:hover {
+    background: var(--accent-soft);
+  }
+}
+
+/* ---------- Reasoning slider ---------- */
+.slider {
+  padding: 6px 22px 2px;
+}
+
+.sliderTrack {
+  position: relative;
+  height: 22px;
+  cursor: pointer;
+  touch-action: none;
+  outline: none;
+}
+
+.sliderTrack::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 50%;
+  height: 4px;
+  margin-top: -2px;
+  border-radius: 4px;
+  background: var(--surface-3);
+  box-shadow: inset 0 1px 1px rgb(0 0 0 / 6%);
+}
+
+.sliderFill {
+  position: absolute;
+  left: 0;
+  top: 50%;
+  height: 4px;
+  margin-top: -2px;
+  border-radius: 4px;
+  background: var(--accent);
+  transition: width 0.28s var(--spring);
+}
+
+.sliderStop {
+  position: absolute;
+  top: 50%;
+  width: 4px;
+  height: 4px;
+  margin: -2px 0 0 -2px;
+  border-radius: 50%;
+  background: var(--border-strong);
+}
+
+.sliderStopOn {
+  background: rgb(255 255 255 / 70%);
+}
+
+.sliderThumb {
+  position: absolute;
+  top: 50%;
+  width: 22px;
+  height: 22px;
+  margin: -11px 0 0 -11px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow:
+    0 0 0 0.5px rgb(0 0 0 / 12%),
+    0 2px 6px rgb(0 0 0 / 18%),
+    inset 0 -1px 0 rgb(0 0 0 / 5%);
+  transition: left 0.28s var(--spring), transform 0.15s var(--ease);
+}
+
+.sliderTrack:active .sliderThumb {
+  transform: scale(1.08);
+}
+
+.sliderTrack:focus-visible .sliderThumb {
+  box-shadow:
+    0 0 0 3px var(--accent-soft),
+    0 2px 6px rgb(0 0 0 / 18%);
+}
+
+.sliderLabels {
+  position: relative;
+  height: 20px;
+  margin-top: 4px;
+}
+
+.sliderLabel {
+  position: absolute;
+  transform: translateX(-50%);
+  border: 0;
+  background: none;
+  padding: 0 4px;
+  font-size: 11.5px;
+  color: var(--text-faint);
+  white-space: nowrap;
+  transition: color 0.15s;
+}
+
+.sliderLabelOn {
+  color: var(--text);
+  font-weight: 600;
+}
+
+/* ---------- Settings sheet ---------- */
+.settingsSheet {
+  position: fixed;
+  z-index: 71;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  width: min(880px, calc(100vw - 40px));
+  height: min(620px, calc(100vh - 40px));
+  padding: 0 !important;
+  border-radius: 22px !important;
+  display: flex;
+  overflow: hidden;
+}
+
+.settingsNav {
+  width: 200px;
+  flex: none;
+  padding: 18px 10px;
   border-right: 1px solid var(--border);
   display: flex;
   flex-direction: column;
-  gap: 1px;
+  gap: 2px;
 }
 
-.providerItem {
-  border: 0;
-  background: none;
+.settingsTitle {
+  margin: 0 0 12px 10px;
+  font-family: var(--font-display);
+  font-size: 18px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+.navItem {
+  display: flex;
+  align-items: center;
+  gap: 9px;
   width: 100%;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 10px;
+  background: none;
+  font-size: 13px;
+  color: var(--text-muted);
   text-align: left;
-  cursor: pointer;
+  transition: background 0.12s, color 0.12s;
 }
 
-.providerActive {
+.navItemOn {
   background: var(--surface-3);
+  color: var(--text);
+}
+
+.settingsBody {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  overflow-y: auto;
+  padding: 20px 26px 26px;
+}
+
+.sheetClose {
+  position: absolute;
+  top: 14px;
+  right: 14px;
+}
+
+.pageTitle {
+  margin: 4px 0 16px;
+  font-family: var(--font-display);
+  font-size: 20px;
+  font-weight: 600;
+  letter-spacing: -0.015em;
+}
+
+.group {
+  margin-bottom: 20px;
+}
+
+.groupTitle {
+  margin: 0 0 6px 4px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-faint);
+}
+
+/* iOS inset grouped list: rows separated by hairlines inside one rounded card. */
+.groupCard {
+  border-radius: 14px;
+  background: var(--glass-hover);
+  box-shadow: inset 0 0 0 1px var(--border);
+  overflow: hidden;
+}
+
+.groupCard > * + * {
+  border-top: 1px solid var(--border);
+}
+
+.groupHint {
+  margin: 6px 4px 0;
+  font-size: 11.5px;
+  line-height: 1.55;
+  color: var(--text-faint);
+}
+
+.cardRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 46px;
+  padding: 8px 14px;
+  font-size: 13.5px;
+}
+
+.rowLabel {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.4;
+}
+
+.rowLabel small {
+  font-size: 11.5px;
+  color: var(--text-faint);
+}
+
+.cardField {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 10px 14px;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.cardField > span {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.cardField a {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  color: var(--accent);
+  text-decoration: none;
+}
+
+.cardField input,
+.cardField select,
+.inlineInput {
+  padding: 7px 10px;
+  border-radius: 9px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  outline: none;
+  font-size: 13px;
+  color: var(--text);
+}
+
+.inlineInput {
+  flex: 1;
+  min-width: 0;
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+}
+
+.cardField input:focus,
+.cardField select:focus,
+.inlineInput:focus {
+  border-color: color-mix(in srgb, var(--accent) 50%, transparent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+
+.cardActions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 10px 14px;
+}
+
+.cardActions .secondaryButton,
+.cardRow .secondaryButton {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.formStatus {
+  margin-right: auto;
+  font-size: 12.5px;
+  color: var(--text-muted);
+}
+
+.formError {
+  margin-right: auto;
+  font-size: 12.5px;
+  color: var(--danger);
+}
+
+.modelsSplit {
+  display: flex;
+  gap: 18px;
+  min-height: 100%;
+}
+
+.providerColumn {
+  width: 190px;
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding-top: 4px;
+}
+
+.providerDetail {
+  flex: 1;
+  min-width: 0;
 }
 
 .providerName {
@@ -1239,205 +1738,205 @@
 
 .keyDotOn {
   background: var(--success);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--success) 18%, transparent);
 }
 
-.modelList {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
+.modelCard {
+  padding: 10px 14px;
 }
 
-.modelListHead {
+.modelCardHead {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  padding: 0 2px 4px 10px;
-  font-size: 12px;
+  gap: 8px;
+  font-size: 13px;
+}
+
+.capRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+  margin-top: 7px;
+  font-size: 11.5px;
   color: var(--text-faint);
 }
 
-.modelScroll {
-  flex: 1;
-  min-height: 0;
-  overflow-y: auto;
+.capRow > span {
+  margin-right: 4px;
 }
 
-.modelScroll > button {
+.capChip {
   border: 0;
-  background: none;
-  width: 100%;
-  text-align: left;
-  cursor: pointer;
-}
-
-.customModel input {
-  width: 100%;
-  margin-top: 6px;
-  padding: 7px 10px;
-  border-radius: 9px;
-  border: 1px solid var(--border);
+  border-radius: 999px;
+  padding: 2px 9px;
+  font-size: 11.5px;
   background: var(--surface-2);
-  outline: none;
-  font-size: 12.5px;
-  font-family: var(--font-mono);
-}
-
-.customModel input:focus {
-  border-color: color-mix(in srgb, var(--accent) 45%, transparent);
-}
-
-.noKey {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
   color: var(--text-muted);
-  font-size: 13px;
-  text-align: center;
+  transition: background 0.12s, color 0.12s;
 }
 
-.noKey p {
-  margin: 0;
-}
-
-.thinkingRow {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  margin-top: 8px;
-  padding: 8px 4px 2px;
-  border-top: 1px solid var(--border);
-  font-size: 13px;
-}
-
-.thinkingRow > span {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  color: var(--text-muted);
-}
-
-.linkButton {
-  margin-left: auto;
-  border: 0;
-  background: none;
+.capChipOn {
+  background: var(--accent-soft);
   color: var(--accent);
-  font-size: 12.5px;
-}
-
-.spin {
-  animation: ringSpin 0.9s linear infinite;
 }
 
 @media (hover: hover) {
-  .modelButton:hover {
-    background: var(--surface-3);
+  .navItem:hover:not(.navItemOn) {
+    background: var(--surface-2);
     color: var(--text);
   }
-
-  .linkButton:hover {
-    text-decoration: underline;
-  }
-}
-
-/* ---------- Models & keys dialog ---------- */
-.modelsDialog {
-  width: min(720px, calc(100vw - 32px)) !important;
-}
-
-.modelsHead {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-bottom: 12px;
-}
-
-.modelsBody {
-  display: flex;
-  gap: 14px;
-  height: 400px;
-  margin-bottom: 10px;
-}
-
-.providerForm {
-  flex: 1;
-  min-width: 0;
-  overflow-y: auto;
-}
-
-.form {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-
-.form h3 {
-  margin: 0;
-  font-size: 15px;
-  font-weight: 600;
-}
-
-.field {
-  display: flex;
-  flex-direction: column;
-  gap: 5px;
-  font-size: 12.5px;
-  color: var(--text-muted);
-}
-
-.field > span {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.field a {
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
-  color: var(--accent);
-  text-decoration: none;
-  font-size: 12px;
-}
-
-.field input,
-.field select {
-  padding: 8px 11px;
-  border-radius: 10px;
-  border: 1px solid var(--border);
-  background: var(--surface-2);
-  outline: none;
-  font-size: 13px;
-  color: var(--text);
-}
-
-.field input:focus,
-.field select:focus {
-  border-color: color-mix(in srgb, var(--accent) 45%, transparent);
-  background: var(--surface);
-}
-
-.formMeta {
-  font-size: 12px;
-  color: var(--text-faint);
-  font-family: var(--font-mono);
-}
-
-.formStatus {
-  font-size: 12.5px;
-  color: var(--text-muted);
-}
-
-.dialogActions .secondaryButton {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
 }
 
 .sessionTitleActive {
   mask-image: linear-gradient(to right, transparent, #000 10px, #000 calc(100% - 14px), transparent);
+}
+
+.pages {
+  align-items: flex-start;
+}
+
+.pages[data-page='main'] > .page:last-child,
+.pages[data-page='models'] > .page:first-child {
+  max-height: 0;
+  overflow: hidden;
+  padding-top: 0;
+  padding-bottom: 0;
+}
+
+/* ---------- Folder picker ---------- */
+.folderPanel {
+  width: 360px;
+  padding: 10px !important;
+}
+
+.folderPanel > .groupTitle {
+  margin: 2px 0 6px 6px;
+}
+
+.folderRow {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 44px;
+  padding: 6px 10px 6px 12px;
+  border: 0;
+  background: none;
+  text-align: left;
+  font-size: 13.5px;
+  color: var(--text);
+  cursor: pointer;
+  transition: background 0.12s;
+}
+
+.folderIcon {
+  color: var(--accent);
+  flex: none;
+}
+
+.folderName {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  line-height: 1.35;
+}
+
+.folderName,
+.folderName small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.folderName small {
+  font-size: 11.5px;
+  color: var(--text-faint);
+}
+
+.folderRemove {
+  flex: none;
+  width: 24px;
+  height: 24px;
+  border: 0;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: var(--surface-3);
+  color: var(--text-muted);
+  opacity: 0;
+  transition: opacity 0.12s, background 0.12s;
+}
+
+.folderRow:hover .folderRemove,
+.folderRow:focus-visible .folderRemove {
+  opacity: 1;
+}
+
+.folderAction {
+  color: var(--accent);
+}
+
+.crumbs {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px;
+  padding: 2px 4px 8px;
+  font-size: 12.5px;
+  color: var(--text-faint);
+}
+
+.crumb {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.crumb button {
+  border: 0;
+  background: none;
+  padding: 2px 5px;
+  border-radius: 6px;
+  color: var(--accent);
+  font-size: 12.5px;
+}
+
+.crumb button.crumbOn {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.folderScroll {
+  max-height: 300px;
+  overflow-y: auto;
+}
+
+.folderEmpty {
+  padding: 14px;
+  font-size: 12.5px;
+  color: var(--text-faint);
+  text-align: center;
+}
+
+.folderFooter {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  padding-top: 10px;
+}
+
+@media (hover: hover) {
+  .folderRow:hover {
+    background: var(--surface-2);
+  }
+
+  .folderRemove:hover {
+    background: var(--border-strong);
+    color: var(--text);
+  }
+
+  .crumb button:hover:not(.crumbOn) {
+    background: var(--accent-soft);
+  }
 }
