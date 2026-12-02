@@ -10,6 +10,7 @@ import { PendingBar, useAttention } from './components/PendingBar.tsx'
 import { SidePanel, type PanelTab } from './components/SidePanel.tsx'
 import { Sidebar } from './components/Sidebar.tsx'
 import { Timeline } from './components/Timeline.tsx'
+import { OUTDATED_HINT } from './rpc.ts'
 import { useSettings } from './settings.ts'
 import { useCurrentSession, useStore } from './store.ts'
 
@@ -31,6 +32,7 @@ export function App() {
   const error = useStore((s) => s.error)
   const dismissError = useStore((s) => s.dismissError)
   const pending = useStore((s) => s.pending)
+  const outdated = useStore((s) => s.outdated)
   const session = useCurrentSession()
   const { sidebarOpen, panelOpen, toggleSidebar, togglePanel } = useSettings()
   const [drawer, setDrawer] = useState(false)
@@ -70,6 +72,7 @@ export function App() {
             </button>
           )}
         </header>
+        {outdated && <div className={styles.banner}>{OUTDATED_HINT}</div>}
         {connection !== 'open' && <div className={connection === 'unauthorized' ? styles.bannerError : styles.banner}>{CONNECTION_TEXT[connection]}</div>}
         {error && (
           <div className={styles.bannerError}>

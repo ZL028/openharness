@@ -5,7 +5,7 @@ const signal = new AbortController().signal
 const exec = (command: string) => ({ kind: 'execute' as const, command, summary: command })
 
 describe('command classification', () => {
-  it.each(['ls -la', 'git status', 'git diff HEAD~1', 'Get-ChildItem -Recurse | Select-Object -First 5', 'node -v', 'rg foo src', 'cat a.txt 2>&1'])('read-only: %s', (command) => {
+  it.each(['ls -la', 'git status', 'git diff HEAD~1', 'Get-ChildItem -Recurse | Select-Object -First 5', 'node -v', 'rg foo src', 'cat a.txt 2>&1', 'javac -version; java -version', 'docker --version', 'where.exe git', 'Get-Command python'])('read-only: %s', (command) => {
     expect(isReadOnlyCommand(command)).toBe(true)
   })
 
@@ -24,6 +24,17 @@ describe('command classification', () => {
 })
 
 describe('PermissionGate', () => {
+  it('in full access still asks for high-risk commands unless the user trusts everything', () => {
+    let trust = false
+    const gate = new PermissionGate({ mode: 'full-access', policy: 'ask', cwd: '/w', trustAll: () => trust })
+    expect(gate.evaluate(exec('npm install')).action).toBe('allow')
+    expect(gate.evaluate(exec('rm -rf build')).action).toBe('ask')
+    trust = true
+    expect(gate.evaluate(exec('rm -rf build')).action).toBe('allow')
+    gate.mode = 'workspace-write'
+    expect(gate.evaluate(exec('rm -rf build')).action).toBe('ask')
+  })
+
   it('runs read-only commands without asking and asks for the rest', () => {
     const gate = new PermissionGate({ mode: 'workspace-write', policy: 'ask', cwd: '/w' })
     expect(gate.evaluate(exec('git status')).action).toBe('allow')

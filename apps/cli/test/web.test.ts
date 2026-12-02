@@ -1,9 +1,9 @@
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { ScriptedProvider } from '@openharness/llm'
-import { applyEvent, emptyTimeline, UNAUTHORIZED_CLOSE_CODE, type InteractionRequest, type MethodName, type Methods, type SessionOpened } from '@openharness/protocol'
+import { applyEvent, emptyTimeline, PROTOCOL_VERSION, UNAUTHORIZED_CLOSE_CODE, type InteractionRequest, type MethodName, type Methods, type SessionOpened } from '@openharness/protocol'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { WebSocket } from 'ws'
 import { resolveConfig } from '../src/config.ts'
@@ -148,6 +148,19 @@ describe('web server', () => {
     expect((await client.call('session/list', {})).find((s) => s.id === opened.sessionId)?.pinned).toBe(true)
     expect(await client.call('session/delete', { sessionId: opened.sessionId })).toEqual({ deleted: true })
     expect((await client.call('session/list', {})).some((s) => s.id === opened.sessionId)).toBe(false)
+    client.close()
+  })
+
+  it('logs the permission mode so a resumed session keeps it, and stores settings', async () => {
+    const client = await TestClient.connect(rpcUrl())
+    const opened = await client.call('session/create', { cwd: workspace, mode: 'full-access' })
+    await client.call('session/setMode', { sessionId: opened.sessionId, mode: 'read-only' })
+    const log = readFileSync(join(home, 'sessions', `${opened.sessionId}.jsonl`), 'utf8').trim().split('\n').map((l) => JSON.parse(l) as { type: string; mode?: string })
+    expect(log.filter((e) => e.type === 'permission_mode').map((e) => e.mode)).toEqual(['full-access', 'read-only'])
+    expect(await client.call('settings/get', {})).toEqual({ fullAccessNoConfirm: false, hiddenWorkspaces: [] })
+    expect(await client.call('settings/set', { fullAccessNoConfirm: true })).toMatchObject({ fullAccessNoConfirm: true })
+    await client.call('settings/set', { fullAccessNoConfirm: false })
+    expect((await client.call('server/info', {})).protocol).toBe(PROTOCOL_VERSION)
     client.close()
   })
 

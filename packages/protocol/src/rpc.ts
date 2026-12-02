@@ -5,6 +5,7 @@ import type {
   PermissionModeName,
   ServerInfo,
   SessionOpened,
+  AppSettingsView,
   DirListing,
   ModelInfoView,
   ModelSelectionView,
@@ -36,6 +37,8 @@ export interface Methods {
   'models/removeCustom': { params: { provider: string }; result: ProviderView[] }
   /** Default model for new sessions. */
   'models/setDefault': { params: ModelSelectionView; result: ModelSelectionView }
+  'settings/get': { params: Record<string, never>; result: AppSettingsView }
+  'settings/set': { params: Partial<AppSettingsView>; result: AppSettingsView }
   'session/open': { params: { sessionId: string }; result: SessionOpened }
   /** Starts a turn, or steers the running one (`steered: true`). */
   'session/send': { params: { sessionId: string; text: string }; result: { steered: boolean } }

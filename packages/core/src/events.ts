@@ -17,6 +17,8 @@ export type SessionEventBody =
   | { type: 'session_title'; title: string }
   /** Pinned sessions are listed first. Log-only. */
   | { type: 'session_pinned'; pinned: boolean }
+  /** Permission mode from this point on (logged at creation and on change), restored on resume. */
+  | { type: 'permission_mode'; mode: 'read-only' | 'workspace-write' | 'full-access' }
   /**
    * Model selection from this point on (also logged once at creation). After a switch to a
    * different provider, earlier thinking blocks are no longer sent: their signatures are

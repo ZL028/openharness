@@ -35,6 +35,8 @@ export interface PermissionGateOptions {
   policy: ApprovalPolicy
   cwd: string
   handler?: ApprovalHandler
+  /** In full-access mode, also run high-risk commands without asking (an explicit user setting). */
+  trustAll?: () => boolean
 }
 
 type Evaluation = { action: 'allow' } | { action: 'ask'; reason: string; rememberKey: string | null }
@@ -49,12 +51,14 @@ export class PermissionGate {
   readonly #cwd: string
   readonly #handler: ApprovalHandler | undefined
   readonly #sessionRules = new Set<string>()
+  readonly #trustAll: () => boolean
 
   constructor(options: PermissionGateOptions) {
     this.mode = options.mode
     this.policy = options.policy
     this.#cwd = resolve(options.cwd)
     this.#handler = options.handler
+    this.#trustAll = options.trustAll ?? (() => false)
   }
 
   evaluate(request: PermissionRequest): Evaluation {
@@ -74,7 +78,7 @@ export class PermissionGate {
       return { action: 'ask', reason: `calls MCP tool ${request.tool} on server ${request.server}, which may have side effects`, rememberKey: `mcp:${request.server}` }
     }
     const danger = dangerousReason(request.command)
-    if (danger) return { action: 'ask', reason: `is a high-risk command (${danger})`, rememberKey: null }
+    if (danger && !(this.mode === 'full-access' && this.#trustAll())) return { action: 'ask', reason: `is a high-risk command (${danger})`, rememberKey: null }
     if (this.mode === 'full-access' || isReadOnlyCommand(request.command)) return { action: 'allow' }
     return { action: 'ask', reason: 'runs a command that may change the system', rememberKey: `exec:${commandPrefix(request.command)}` }
   }

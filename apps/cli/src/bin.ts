@@ -226,7 +226,7 @@ async function slashCommand(text: string, runtime: Runtime, renderer: TerminalRe
     }
     case '/mode':
       if (arg === 'read-only' || arg === 'workspace-write' || arg === 'full-access') {
-        runtime.permissions.mode = arg as PermissionMode
+        runtime.setMode(arg as PermissionMode)
         renderer.notice(styleText('gray', `权限模式：${arg}`))
       } else renderer.notice(styleText('yellow', '用法：/mode read-only | workspace-write | full-access'))
       return

@@ -2,6 +2,9 @@ import { UNAUTHORIZED_CLOSE_CODE, type MethodName, type Methods, type Notificati
 
 export type ConnectionState = 'connecting' | 'open' | 'reconnecting' | 'unauthorized'
 
+/** Shown when the page is newer than the running server. */
+export const OUTDATED_HINT = '后台服务是旧版本：请关闭正在运行的 pnpm web 后重新启动'
+
 type NotificationHandler = <N extends NotificationName>(method: N, params: Notifications[N]) => void
 
 interface PendingCall {
@@ -62,7 +65,7 @@ export class RpcClient {
   }
 
   #handle(raw: string): void {
-    const message = JSON.parse(raw) as { id?: number | null; method?: NotificationName; params?: unknown; result?: unknown; error?: { message: string } }
+    const message = JSON.parse(raw) as { id?: number | null; method?: NotificationName; params?: unknown; result?: unknown; error?: { code?: number; message: string } }
     if (message.method) {
       this.#onNotification(message.method, message.params as never)
       return
@@ -71,7 +74,10 @@ export class RpcClient {
     const call = this.#pending.get(message.id)
     if (!call) return
     this.#pending.delete(message.id)
-    if (message.error) call.reject(new Error(message.error.message))
+    if (message.error) {
+      const missing = message.error.code === -32601
+      call.reject(new Error(missing ? `${OUTDATED_HINT}（${message.error.message}）` : message.error.message))
+    }
     else call.resolve(message.result)
   }
 }

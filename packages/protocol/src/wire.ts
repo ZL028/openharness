@@ -106,8 +106,20 @@ export interface McpServerView {
   error?: string
 }
 
+/**
+ * Bumped whenever methods or payloads change. The client compares it with the server's so a
+ * stale server (started before an update) shows a restart hint instead of failing calls.
+ */
+export const PROTOCOL_VERSION = 4
+
+export interface AppSettingsView {
+  fullAccessNoConfirm: boolean
+  hiddenWorkspaces: string[]
+}
+
 export interface ServerInfo {
   version: string
+  protocol: number
   defaultCwd: string
   model: string
   effort: string

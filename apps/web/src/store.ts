@@ -1,6 +1,8 @@
 import {
   applyEvent,
   emptyTimeline,
+  PROTOCOL_VERSION,
+  type AppSettingsView,
   type InteractionRequest,
   type InteractionResponse,
   type NotificationName,
@@ -42,6 +44,9 @@ interface State {
   stats: Record<string, SessionStatsView>
   /** Composer text, so other parts of the UI (example cards) can prefill it. */
   draft: string
+  /** The running server speaks an older protocol than this page. */
+  outdated: boolean
+  settings: AppSettingsView | undefined
   /** Settings for the next new session, chosen in the composer before the first message. */
   nextSession: { cwd: string | undefined; mode: PermissionModeName; plan: boolean; model?: ModelSelectionView }
   providers: ProviderView[]
@@ -74,6 +79,7 @@ interface Actions {
   regenerate(): Promise<void>
   newSession(): void
   setDraft(text: string): void
+  updateSettings(patch: Partial<AppSettingsView>): Promise<void>
   setNextSession(patch: Partial<State['nextSession']>): void
   pin(sessionId: string, pinned: boolean): Promise<void>
   dismissError(): void
@@ -157,6 +163,8 @@ export const useStore = create<State & Actions>()(
       pending: {},
       stats: {},
       draft: '',
+      outdated: false,
+      settings: undefined,
       nextSession: { cwd: undefined, mode: 'workspace-write', plan: false },
       providers: [],
       modelLists: {},
@@ -174,8 +182,12 @@ export const useStore = create<State & Actions>()(
             void (async () => {
               try {
                 const info = await rpc().call('server/info', {})
-                set({ info })
+                set({ info, outdated: info.protocol !== PROTOCOL_VERSION })
                 void get().loadProviders()
+                void rpc()
+                  .call('settings/get', {})
+                  .then((settings) => set({ settings }))
+                  .catch(() => undefined)
                 await get().refreshSessions()
                 const current = get().currentId ?? new URLSearchParams(location.search).get('session') ?? undefined
                 if (current) await get().select(current)
@@ -312,6 +324,14 @@ export const useStore = create<State & Actions>()(
       newSession() {
         set({ currentId: undefined })
         history.replaceState(null, '', location.pathname)
+      },
+
+      async updateSettings(patch) {
+        try {
+          set({ settings: await rpc().call('settings/set', patch) })
+        } catch (error) {
+          fail(error)
+        }
       },
 
       setDraft(text) {

@@ -135,7 +135,7 @@ export class SessionHub {
 
   async setMode(sessionId: string, mode: PermissionModeName): Promise<SessionStatus> {
     const live = await this.#ensure(sessionId)
-    live.runtime.permissions.mode = mode as PermissionMode
+    live.runtime.setMode(mode as PermissionMode)
     return this.#status(sessionId)
   }
 

@@ -2,7 +2,7 @@ import type { SessionSummaryView } from '@openharness/protocol'
 import clsx from 'clsx'
 import { Ellipsis, PanelLeftClose, Pencil, Pin, PinOff, Search, SquarePen, Trash2 } from 'lucide-react'
 import { AlertDialog, DropdownMenu } from 'radix-ui'
-import { useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useSettings } from '../settings.ts'
 import { useStore } from '../store.ts'
 import styles from '../App.module.css'
@@ -94,23 +94,30 @@ export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
   )
 }
 
-/** Long titles scroll horizontally while hovered. */
-function MarqueeTitle({ text }: { text: string }) {
+/**
+ * Long titles scroll horizontally while the row is hovered. Driven by the Web Animations API,
+ * so it also runs when the OS "animation effects" setting disables CSS animations.
+ */
+function MarqueeTitle({ text, active }: { text: string; active: boolean }) {
   const box = useRef<HTMLSpanElement>(null)
   const inner = useRef<HTMLSpanElement>(null)
-  const [shift, setShift] = useState(0)
+  useEffect(() => {
+    const el = inner.current
+    const shift = (el?.scrollWidth ?? 0) - (box.current?.clientWidth ?? 0)
+    if (!active || !el || shift <= 0) return
+    const animation = el.animate([{ transform: 'translateX(0)' }, { transform: `translateX(-${shift + 10}px)` }], {
+      duration: Math.max(2500, shift * 28),
+      delay: 350,
+      endDelay: 600,
+      iterations: Infinity,
+      direction: 'alternate',
+      easing: 'ease-in-out',
+    })
+    return () => animation.cancel()
+  }, [active, text])
   return (
-    <span
-      ref={box}
-      className={styles.sessionTitle}
-      onMouseEnter={() => setShift(Math.max(0, (inner.current?.scrollWidth ?? 0) - (box.current?.clientWidth ?? 0)))}
-      onMouseLeave={() => setShift(0)}
-    >
-      <span
-        ref={inner}
-        className={clsx(styles.titleInner, shift > 0 && styles.marquee)}
-        style={shift > 0 ? ({ '--shift': `-${shift + 8}px`, '--duration': `${Math.max(3, shift / 28)}s` } as React.CSSProperties) : undefined}
-      >
+    <span ref={box} className={clsx(styles.sessionTitle, active && styles.sessionTitleActive)}>
+      <span ref={inner} className={styles.titleInner}>
         {text}
       </span>
     </span>
@@ -125,6 +132,7 @@ function SessionItem({ session, active, onSelect }: { session: SessionSummaryVie
   const [title, setTitle] = useState(session.title)
   const [menuOpen, setMenuOpen] = useState(false)
   const [confirming, setConfirming] = useState(false)
+  const [hover, setHover] = useState(false)
   const label = session.title || '新对话'
 
   if (editing) {
@@ -156,9 +164,11 @@ function SessionItem({ session, active, onSelect }: { session: SessionSummaryVie
       tabIndex={0}
       onClick={onSelect}
       onKeyDown={(e) => e.key === 'Enter' && onSelect()}
+      onMouseEnter={() => setHover(true)}
+      onMouseLeave={() => setHover(false)}
     >
       {session.running && <span className={styles.runningDot} title="执行中" />}
-      <MarqueeTitle text={label} />
+      <MarqueeTitle text={label} active={hover} />
       <DropdownMenu.Root open={menuOpen} onOpenChange={setMenuOpen}>
         <DropdownMenu.Trigger asChild>
           <button type="button" className={styles.moreButton} onClick={(e) => e.stopPropagation()} aria-label="更多操作">

@@ -10,6 +10,7 @@ import {
   type AgentEvent,
   type ApprovalHandler,
   type Interaction,
+  type PermissionMode,
   type ToolDefinition,
 } from '@openharness/core'
 import type { ModelProvider } from '@openharness/llm'
@@ -18,6 +19,7 @@ import { loadMcpConfig, McpManager, type McpServerConfig, type McpServerStatus }
 import { builtinTools, detectShell, JobManager } from '@openharness/tools'
 import { harnessHome, type RunConfig } from './config.ts'
 import { ModelRegistry, type ModelSelection } from './models.ts'
+import { readSettings } from './settings.ts'
 
 export interface RuntimeOptions {
   config: RunConfig
@@ -45,6 +47,8 @@ export interface Runtime {
   selection: ModelSelection
   /** Switches the session's model from the next request on (logged as model_switch). */
   switchModel(selection: ModelSelection): void
+  /** Changes the permission mode and logs it, so it survives resume. */
+  setMode(mode: PermissionMode): void
   close(): Promise<void>
 }
 
@@ -112,12 +116,16 @@ export async function createRuntime(options: RuntimeOptions): Promise<Runtime> {
     date: session.meta.createdAt.slice(0, 10),
     projectInstructions: loadProjectInstructions(cwd, harnessHome()),
   })
+  // The permission mode is part of the session: a resumed session keeps the mode it last had.
+  const loggedMode = session.events.findLast((e) => e.type === 'permission_mode')
   const permissions = new PermissionGate({
-    mode: config.mode,
+    mode: loggedMode?.type === 'permission_mode' ? loggedMode.mode : config.mode,
     policy: config.approval,
     cwd,
+    trustAll: () => readSettings().fullAccessNoConfirm,
     ...(options.approvalHandler ? { handler: options.approvalHandler } : {}),
   })
+  if (!loggedMode) session.append({ type: 'permission_mode', mode: permissions.mode })
   const agent = new Agent({
     provider,
     model: selection.model,
@@ -144,6 +152,11 @@ export async function createRuntime(options: RuntimeOptions): Promise<Runtime> {
     get selection() {
       const last = session.events.findLast((e) => e.type === 'model_switch')
       return last?.type === 'model_switch' ? { provider: last.provider, model: last.model, thinking: last.thinking, effort: last.effort ?? config.effort } : selection
+    },
+    setMode(mode) {
+      if (permissions.mode === mode) return
+      permissions.mode = mode
+      session.append({ type: 'permission_mode', mode })
     },
     switchModel(next) {
       agent.setModel({ providerId: next.provider, provider: registry.create(next, options.onRetry), model: next.model, thinking: next.thinking, effort: next.effort, compactAt: compactAt(next) })

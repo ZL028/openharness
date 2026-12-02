@@ -843,7 +843,7 @@
   flex-direction: column;
 }
 
-.picker > .menuItem,
+.picker > :global(.menuItem),
 .pickerList > button {
   border: 0;
   background: none;
@@ -1427,4 +1427,8 @@
   display: inline-flex;
   align-items: center;
   gap: 5px;
+}
+
+.sessionTitleActive {
+  mask-image: linear-gradient(to right, transparent, #000 10px, #000 calc(100% - 14px), transparent);
 }

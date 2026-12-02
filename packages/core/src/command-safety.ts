@@ -55,10 +55,8 @@ function isReadOnlySegment(segment: string): boolean {
   const second = (tokens[1] ?? '').toLowerCase()
   if (READ_ONLY_COMMANDS.has(head)) return true
   if (head === 'git') return READ_ONLY_GIT.has(second) && !/\s-(d|D|m|M)\b|--delete|--set|--unset|--add/.test(segment)
-  if (['node', 'npm', 'pnpm', 'yarn', 'python', 'python3', 'py', 'java', 'go', 'cargo', 'dotnet', 'uv', 'pip'].includes(head)) {
-    return tokens.length === 2 && VERSION_FLAGS.has(second)
-  }
-  return false
+  // `<tool> --version` / `-version` / `--help` only prints, whatever the tool (javac, gcc, docker, mvn, …).
+  return tokens.length === 2 && VERSION_FLAGS.has(second) && /^[\w.+-]+$/.test(head)
 }
 
 /** Stable prefix used to remember "always allow" decisions, e.g. `npm test` or `git commit`. */

@@ -3,10 +3,11 @@ import { existsSync, readFileSync, statSync } from 'node:fs'
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
 import { extname, join, normalize, resolve, sep } from 'node:path'
 import type { ModelProvider } from '@openharness/llm'
-import { RpcErrorCode, UNAUTHORIZED_CLOSE_CODE, type MethodName, type Methods, type NotificationName, type Notifications } from '@openharness/protocol'
+import { PROTOCOL_VERSION, RpcErrorCode, UNAUTHORIZED_CLOSE_CODE, type MethodName, type Methods, type NotificationName, type Notifications } from '@openharness/protocol'
 import { WebSocket, WebSocketServer } from 'ws'
 import { z } from 'zod'
 import type { RunConfig } from '../config.ts'
+import { readSettings, writeSettings } from '../settings.ts'
 import { listDirs } from './dirs.ts'
 import { HubError, SessionHub } from './hub.ts'
 
@@ -59,6 +60,8 @@ const paramSchemas: { [M in MethodName]: z.ZodType<Methods[M]['params']> } = {
   'models/addCustom': z.object({ name: z.string().min(1).max(80), protocol, baseURL: httpURL, apiKey: z.string().max(4096).optional(), contextWindow: z.number().int().min(1000).max(100_000_000).optional() }),
   'models/removeCustom': z.object({ provider: providerId }),
   'models/setDefault': selection,
+  'settings/get': z.object({}).strict() as z.ZodType<Record<string, never>>,
+  'settings/set': z.object({ fullAccessNoConfirm: z.boolean().optional(), hiddenWorkspaces: z.array(z.string().max(4096)).max(500).optional() }).strict(),
   'session/open': z.object({ sessionId }),
   'session/send': z.object({ sessionId, text: z.string().min(1) }),
   'session/cancel': z.object({ sessionId }),
@@ -139,6 +142,7 @@ export async function startWebServer(options: WebServerOptions): Promise<WebServ
       case 'server/info':
         return {
           version: '0.1.0',
+          protocol: PROTOCOL_VERSION,
           defaultCwd: options.config.cwd,
           model: options.config.model,
           effort: options.config.thinking ? options.config.effort : 'off',
@@ -170,6 +174,10 @@ export async function startWebServer(options: WebServerOptions): Promise<WebServ
       case 'models/removeCustom':
         hub.registry.removeCustom((params as Methods['models/removeCustom']['params']).provider)
         return hub.registry.views()
+      case 'settings/get':
+        return readSettings()
+      case 'settings/set':
+        return writeSettings(params as Methods['settings/set']['params'])
       case 'models/setDefault': {
         const sel = params as Methods['models/setDefault']['params']
         hub.registry.setDefaultSelection(sel)
