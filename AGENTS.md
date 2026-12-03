@@ -33,6 +33,8 @@ pnpm web           # start the web UI (needs the key); `--dev` + `pnpm dev:web` 
 
 On Windows use PowerShell; `bash` may point to an unusable WSL.
 
+If `pnpm dist:desktop` fails with `EBUSY ... default_app.asar`, a process watching the project folder (e.g. an Electron-based editor) holds the file: run `node scripts/build.mjs` in `apps/app`, then `npx electron-builder --win --x64 -c.directories.output=<folder outside the project>` and copy the installer back.
+
 ## Rules
 
 - The session log is the source of truth: anything the model sees must come from a logged event.
