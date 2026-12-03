@@ -36,7 +36,10 @@ export async function toolsFromClient(server: string, client: Client, options: {
       schema: z.record(z.string(), z.unknown()),
       jsonSchema: { type: 'object', ...tool.inputSchema },
       concurrencySafe: readOnly,
-      permission: (input) => ({ kind: 'mcp', server, tool: tool.name, readOnly, summary: `${server}.${tool.name} ${truncate(JSON.stringify(input), 300)}` }),
+      permission: (input) => {
+        const target = actionWords(tool.name, input)
+        return { kind: 'mcp', server, tool: tool.name, readOnly, summary: `${server}.${tool.name} ${truncate(JSON.stringify(input), 300)}`, ...(target ? { target } : {}) }
+      },
       label: (input) => truncate(JSON.stringify(input), 120),
       async execute(input, context): Promise<ToolResult> {
         const result = await client.callTool({ name: tool.name, arguments: input }, undefined, {
@@ -75,4 +78,25 @@ export function convertResult(result: McpCallResult): ToolResult {
 
 function truncate(text: string, max: number): string {
   return text.length > max ? `${text.slice(0, max - 1)}…` : text
+}
+
+const ACTION_TOOL = /click|type|press|key|select|fill|submit|drag|upload|dialog|tap|send/i
+const NOT_WORDS = /url|href|ref|function|code|script|selector|path|xpath|id$/i
+
+/**
+ * The words a person would see for an action tool (the element description, typed text, chosen option),
+ * so the permission gate can spot "pay" / "submit order" / "send". Navigation and reading return
+ * nothing: opening a page never pays, and URLs (e.g. ?checkout=2026-12-06) must not be matched.
+ */
+export function actionWords(tool: string, input: unknown): string {
+  if (!ACTION_TOOL.test(tool)) return ''
+  const words: string[] = []
+  const walk = (value: unknown, key: string) => {
+    if (NOT_WORDS.test(key)) return
+    if (typeof value === 'string') words.push(value)
+    else if (Array.isArray(value)) value.forEach((v) => walk(v, key))
+    else if (value && typeof value === 'object') for (const [k, v] of Object.entries(value)) walk(v, k)
+  }
+  walk(input, '')
+  return words.join(' ').slice(0, 500)
 }

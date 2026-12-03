@@ -6,7 +6,8 @@ import type { Interaction } from './interaction.ts'
 export type PermissionRequest =
   | { kind: 'write'; paths: string[]; summary: string }
   | { kind: 'execute'; command: string; summary: string }
-  | { kind: 'mcp'; server: string; tool: string; readOnly: boolean; summary: string }
+  /** target: the human-facing words of an action (button name, typed text), checked for paying / ordering / sending. */
+  | { kind: 'mcp'; server: string; tool: string; readOnly: boolean; summary: string; target?: string }
   | { kind: 'desktop'; action: string; summary: string }
   /** Payments, trades, transfers, messages sent as the user, account changes, irreversible deletion: always asks. */
   | { kind: 'sensitive'; category: string; summary: string; amount?: number }

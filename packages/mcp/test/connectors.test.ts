@@ -27,3 +27,12 @@ describe('connectors', () => {
     expect(readFileSync(join(home, 'mcp.json'), 'utf8')).not.toContain('weather-x')
   })
 })
+describe('actionWords', () => {
+  it('collects visible words of action tools only, never URLs', async () => {
+    const { actionWords } = await import('../src/index.ts')
+    expect(actionWords('browser_navigate', { url: 'https://x/?checkout=1' })).toBe('')
+    expect(actionWords('browser_click', { element: '提交订单 按钮', ref: 'e5' })).toBe('提交订单 按钮')
+    expect(actionWords('browser_fill_form', { fields: [{ name: '备注', value: '尽快发货', ref: 'e2' }] })).toBe('备注 尽快发货')
+    expect(actionWords('browser_type', { element: '搜索框', text: 'checkout 页面', url: 'https://pay.example' })).toBe('搜索框 checkout 页面')
+  })
+})

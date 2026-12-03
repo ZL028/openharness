@@ -101,7 +101,9 @@ describe('sensitive actions', () => {
 
   it('asks before browser clicks that look like paying, even in full access', () => {
     const gate = new PermissionGate({ mode: 'full-access', policy: 'ask', cwd: '.' })
-    expect(gate.evaluate({ kind: 'mcp', server: 'browser', tool: 'browser_click', readOnly: false, summary: 'browser.browser_click {"element":"立即支付 按钮","ref":"e12"}' }).action).toBe('ask')
+    expect(gate.evaluate({ kind: 'mcp', server: 'browser', tool: 'browser_click', readOnly: false, summary: 'browser.browser_click', target: '立即支付 按钮' }).action).toBe('ask')
+    // Opening a page never pays, even when the URL has a checkout date in it.
+    expect(gate.evaluate({ kind: 'mcp', server: 'browser', tool: 'browser_navigate', readOnly: false, summary: 'browser.browser_navigate {"url":"https://www.booking.com/hotel/cn/x.html?checkin=2026-12-05&checkout=2026-12-06"}' }).action).toBe('allow')
     expect(gate.evaluate({ kind: 'mcp', server: 'browser', tool: 'browser_click', readOnly: false, summary: 'browser.browser_click {"element":"搜索 按钮","ref":"e3"}' }).action).toBe('allow')
   })
 })

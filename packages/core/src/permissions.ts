@@ -81,7 +81,8 @@ export class PermissionGate {
       if (request.amount != null && limit != null && request.amount > limit) return { action: 'deny', reason: `exceeds the user's spending limit (${request.amount} > ${limit})` }
       return { action: 'ask', reason: `is a sensitive action (${request.category}): ${request.summary}`, rememberKey: null }
     }
-    if ((request.kind === 'desktop' || (request.kind === 'mcp' && !request.readOnly)) && SENSITIVE_ACTION.test(request.summary)) {
+    const words = request.kind === 'desktop' ? request.summary : request.kind === 'mcp' && !request.readOnly ? request.target : undefined
+    if (words && SENSITIVE_ACTION.test(words)) {
       return { action: 'ask', reason: `may pay, order, transfer or send on the user's behalf (${request.summary.slice(0, 160)})`, rememberKey: null }
     }
     if (request.kind === 'desktop') {
