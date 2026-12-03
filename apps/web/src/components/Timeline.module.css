@@ -544,85 +544,136 @@
   box-shadow: var(--shadow-lg);
 }
 
-/* ---------- Assistant: option cards and map links ---------- */
+/* ---------- Assistant: option list and map links ---------- */
 .options {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
-  gap: 10px;
-  margin: 4px 0 10px 22px;
-}
-
-.optionCard {
   display: flex;
   flex-direction: column;
-  gap: 4px;
-  padding: 12px 14px;
-  border-radius: 14px;
+  margin: 4px 0 12px 22px;
+  border-radius: 16px;
   background: var(--glass-hover);
-  box-shadow:
-    inset 0 0 0 1px var(--border),
-    var(--shadow);
-  font-size: 12.5px;
-  line-height: 1.5;
+  box-shadow: inset 0 0 0 1px var(--border);
+  overflow: hidden;
+}
+
+.option {
+  display: flex;
+  gap: 12px;
+  padding: 14px 16px 12px;
+}
+
+.option + .option {
+  border-top: 1px solid var(--border);
+}
+
+.optionIndex {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  margin-top: 1px;
+  border-radius: 50%;
+  background: var(--glass-strong);
+  box-shadow: inset 0 0 0 1px var(--border);
+  color: var(--text-muted);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 20px;
+  text-align: center;
+}
+
+.optionBody {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
 }
 
 .optionHead {
   display: flex;
   align-items: baseline;
-  gap: 8px;
+  gap: 16px;
 }
 
 .optionName {
   flex: 1;
+  min-width: 0;
   font-size: 14px;
   font-weight: 600;
   letter-spacing: -0.01em;
 }
 
-.optionRating {
-  font-size: 12px;
-  color: var(--text-muted);
-}
-
 .optionPrice {
-  font-size: 15px;
+  flex: none;
+  font-size: 14px;
   font-weight: 600;
-  color: var(--accent);
+  font-variant-numeric: tabular-nums;
 }
 
-.optionMeta,
-.optionSource {
+.optionMeta {
+  font-size: 12px;
   color: var(--text-faint);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
-.optionPro {
-  color: var(--success);
+.optionPoints {
+  margin-top: 2px;
+  font-size: 12.5px;
+  line-height: 1.6;
+  color: var(--text-muted);
 }
 
 .optionCon {
-  color: var(--text-muted);
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--text-faint);
 }
 
-.optionLinks {
+.optionFoot {
   display: flex;
   align-items: center;
-  gap: 12px;
-  margin-top: 4px;
+  gap: 14px;
+  margin-top: 6px;
+  font-size: 12px;
 }
 
-.optionLinks a,
+.optionSource {
+  min-width: 0;
+  color: var(--text-faint);
+  font-size: 11px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.optionSpacer {
+  flex: 1;
+}
+
+.optionLink {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  font-weight: 500;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.optionLink:hover {
+  opacity: 0.75;
+}
+
 .mapButton {
   color: var(--accent);
   text-decoration: none;
   font-weight: 500;
-}
-
-.optionSource {
-  margin-left: auto;
-  font-size: 11px;
-}
-
-.mapButton {
   display: inline-flex;
   align-items: center;
   gap: 5px;

@@ -6,6 +6,7 @@ import {
   Brain,
   CloudSun,
   LayoutList,
+  ExternalLink,
   MapPin,
   Braces,
   Camera,
@@ -205,49 +206,64 @@ interface OptionInput {
   source?: string
 }
 
-/** Recommendation cards from present_options: always visible, the point of the tool. */
+const amapSearch = (name: string, address?: string) => `https://uri.amap.com/search?${new URLSearchParams({ keyword: address ? `${name} ${address}` : name, src: 'openharness', callnative: '0' })}`
+
+/**
+ * Recommendations from present_options as a quiet list: name and price first, one line of context,
+ * two key points; the rest (more points, caveats) behind 详情. Every option gets a map link.
+ */
 function OptionCards({ input }: { input: unknown }) {
   const options = ((input ?? {}) as { options?: OptionInput[] }).options ?? []
+  const [open, setOpen] = useState<number | null>(null)
   if (!options.length) return null
   return (
     <div className={styles.options}>
-      {options.map((o, i) => (
-        <div key={`${o.name}-${i}`} className={styles.optionCard}>
-          <div className={styles.optionHead}>
-            <span className={styles.optionName}>{o.name}</span>
-            {o.rating && <span className={styles.optionRating}>{o.rating}</span>}
-          </div>
-          {o.price && <div className={styles.optionPrice}>{o.price}</div>}
-          {o.address && <div className={styles.optionMeta}>{o.address}</div>}
-          {o.highlights?.map((h) => (
-            <div key={h} className={styles.optionPro}>
-              + {h}
+      {options.map((o, i) => {
+        const expanded = open === i
+        const points = o.highlights ?? []
+        const cons = o.drawbacks ?? []
+        const more = points.length > 2 || cons.length > 0
+        const meta = [o.rating, o.address].filter(Boolean).join(' · ')
+        return (
+          <div key={`${o.name}-${i}`} className={styles.option}>
+            <span className={styles.optionIndex}>{i + 1}</span>
+            <div className={styles.optionBody}>
+              <div className={styles.optionHead}>
+                <span className={styles.optionName}>{o.name}</span>
+                {o.price && <span className={styles.optionPrice}>{o.price}</span>}
+              </div>
+              {meta && <div className={styles.optionMeta}>{meta}</div>}
+              {points.length > 0 && <div className={styles.optionPoints}>{(expanded ? points : points.slice(0, 2)).join('　·　')}</div>}
+              {expanded &&
+                cons.map((c) => (
+                  <div key={c} className={styles.optionCon}>
+                    注意：{c}
+                  </div>
+                ))}
+              <div className={styles.optionFoot}>
+                {o.source && <span className={styles.optionSource}>{o.source}</span>}
+                <span className={styles.optionSpacer} />
+                {more && (
+                  <button type="button" className={styles.optionLink} onClick={() => setOpen(expanded ? null : i)}>
+                    {expanded ? '收起' : '详情'}
+                  </button>
+                )}
+                {o.url && (
+                  <a className={styles.optionLink} href={o.url} target="_blank" rel="noreferrer">
+                    <ExternalLink size={12} /> 查看
+                  </a>
+                )}
+                <a className={styles.optionLink} href={o.mapUrl ?? amapSearch(o.name, o.address)} target="_blank" rel="noreferrer">
+                  <MapPin size={12} /> 地图
+                </a>
+              </div>
             </div>
-          ))}
-          {o.drawbacks?.map((d) => (
-            <div key={d} className={styles.optionCon}>
-              − {d}
-            </div>
-          ))}
-          <div className={styles.optionLinks}>
-            {o.url && (
-              <a href={o.url} target="_blank" rel="noreferrer">
-                查看
-              </a>
-            )}
-            {o.mapUrl && (
-              <a href={o.mapUrl} target="_blank" rel="noreferrer">
-                地图
-              </a>
-            )}
-            {o.source && <span className={styles.optionSource}>{o.source}</span>}
           </div>
-        </div>
-      ))}
+        )
+      })}
     </div>
   )
 }
-
 function Thumbnails({ images }: { images: string[] }) {
   const [zoom, setZoom] = useState<string | null>(null)
   return (

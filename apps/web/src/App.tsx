@@ -94,7 +94,7 @@ export function App() {
 }
 
 const PROFILES = [
-  { value: 'assistant', label: '助手', icon: Sparkles, title: '今天有什么可以帮你？', hint: '出行、酒店、地点、资料、日程' },
+  { value: 'assistant', label: '助手', icon: Sparkles, title: '今天有什么可以帮你？', hint: '查找比较、出行、办事、资料、提醒' },
   { value: 'engineering', label: '工程', icon: Code2, title: '我们今天做些什么？', hint: '编码、调试、项目与自动化' },
 ] as const
 

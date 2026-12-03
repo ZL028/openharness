@@ -270,6 +270,13 @@ export class ModelRegistry {
     this.#write(data)
   }
 
+  /** Resolved capabilities of a model (user overrides win), from the curated or last listed models. */
+  capabilities(selection: Pick<ModelSelection, 'provider' | 'model'>): ModelCapabilities {
+    const preset = this.preset(selection.provider)
+    const info = [...(this.#lists.get(preset.id)?.models ?? []), ...preset.models].find((m) => m.id === selection.model) ?? { id: selection.model }
+    return { ...resolveCapabilities(preset, info), ...this.#read().capabilities?.[`${preset.id}/${selection.model}`] }
+  }
+
   contextWindow(selection: Pick<ModelSelection, 'provider' | 'model'>): number {
     const preset = this.preset(selection.provider)
     const info = [...preset.models, ...(this.#lists.get(preset.id)?.models ?? [])].find((m) => m.id === selection.model)

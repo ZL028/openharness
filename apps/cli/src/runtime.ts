@@ -143,7 +143,7 @@ export async function createRuntime(options: RuntimeOptions): Promise<Runtime> {
       ? { provider: logged.provider, model: logged.model, thinking: logged.thinking, effort: logged.effort ?? config.effort, ...(logged.fast ? { fast: true } : {}) }
       : resumed
         ? { provider: config.provider, model: config.model, thinking: config.thinking, effort: config.effort }
-        : registry.defaultSelection(config.modelOverride))
+        : assistantDefault(registry.defaultSelection(config.modelOverride), profile, registry))
   const provider = options.provider ?? registry.create(selection, options.onRetry)
   const compactAt = (sel: ModelSelection) => config.compactThreshold ?? Math.round(registry.contextWindow(sel) * 0.8)
   if (!resumed) session.append({ type: 'model_switch', provider: selection.provider, model: selection.model, thinking: selection.thinking, effort: selection.effort, ...(selection.fast ? { fast: true } : {}) })
@@ -238,4 +238,15 @@ export async function createRuntime(options: RuntimeOptions): Promise<Runtime> {
       await mcp.close()
     },
   }
+}
+
+/**
+ * Assistant sessions favour quick answers: unless the user picked a model for this conversation, the
+ * default reasoning effort is lowered to the model's lightest thinking level. The picker can raise it.
+ */
+function assistantDefault(selection: ModelSelection, profile: string, registry: ModelRegistry): ModelSelection {
+  if (profile !== 'assistant' || !selection.thinking) return selection
+  const efforts = registry.capabilities(selection).efforts
+  const light = efforts.find((e) => e === 'low') ?? efforts[0]
+  return light && efforts.indexOf(light) < efforts.indexOf(selection.effort) ? { ...selection, effort: light } : selection
 }

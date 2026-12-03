@@ -62,11 +62,11 @@ function userChecklists(dir: string | undefined): Record<string, string> {
 
 const OptionSchema = z.object({
   name: z.string().min(1).max(120),
-  price: z.string().max(80).optional().describe('Final price with unit, e.g. "¥468/晚（含券）"'),
-  rating: z.string().max(40).optional(),
-  address: z.string().max(200).optional(),
-  highlights: z.array(z.string().max(120)).max(6).optional(),
-  drawbacks: z.array(z.string().max(120)).max(6).optional(),
+  price: z.string().max(40).optional().describe('Final price, short, e.g. "¥468/晚" or "¥5,999"'),
+  rating: z.string().max(40).optional().describe('e.g. "4.7 分 · 携程"'),
+  address: z.string().max(120).optional().describe('Area or short address'),
+  highlights: z.array(z.string().max(80)).max(4).optional().describe('Up to 3 decisive points, a few words each (e.g. "步行到会场 5 分钟"); details belong in your text'),
+  drawbacks: z.array(z.string().max(80)).max(3).optional().describe('The main caveat or two, a few words each'),
   url: z.string().max(2048).optional(),
   mapUrl: z.string().max(2048).optional(),
   source: z.string().max(160).optional().describe('Where and when the facts were found, e.g. "携程，12-03 10:20"'),
@@ -139,7 +139,7 @@ export function lifeTools(options: { fetch?: typeof fetch; checklistDir?: string
     }),
     defineTool({
       name: 'present_options',
-      description: 'Show the user 2-4 recommended options as cards (hotels, restaurants, tickets, products): final price, rating, address, highlights, drawbacks, links and where/when the facts were found. Then add your recommendation in text.',
+      description: 'Show the user 2-4 recommended options as a compact list (products, places, services, tickets, plans): name, final price, rating, area, a few decisive points, the main caveat, a link and where/when the facts were found. Keep every field short; each option gets a map link automatically. Then say in one or two sentences which you would pick and why.',
       schema: z.object({ title: z.string().max(80).optional(), options: z.array(OptionSchema).min(1).max(6) }),
       label: (input) => input.title ?? `${input.options.length} 个选项`,
       async execute(input) {
