@@ -1,9 +1,11 @@
 import clsx from 'clsx'
-import { Code2, Menu, PanelLeftOpen, PanelRightClose, PanelRightOpen, Sparkles } from 'lucide-react'
+import { Menu, PanelLeftOpen, PanelRightClose, PanelRightOpen } from 'lucide-react'
 import { LayoutGroup, motion } from 'motion/react'
 import { useEffect, useRef, useState } from 'react'
 import styles from './App.module.css'
 import { Composer } from './components/Composer.tsx'
+import { MainHistory } from './components/MainHistory.tsx'
+import { folderName } from './components/WorkspacePicker.tsx'
 import { ActionSheet } from './components/InteractionCard.tsx'
 import { MemoryToast, NoticeStack } from './components/MemoryToast.tsx'
 import { SettingsDialog } from './components/SettingsDialog.tsx'
@@ -40,6 +42,7 @@ export function App() {
   const [tab, setTab] = useState<PanelTab>('todo')
 
   useEffect(() => start(), [start])
+  useModeSync()
   useAttention(Object.values(pending))
 
   const openStats = () => {
@@ -65,7 +68,7 @@ export function App() {
               <PanelLeftOpen size={17} />
             </button>
           )}
-          <div className={styles.headerTitle}>{session ? session.title || '新对话' : ''}</div>
+          <div className={styles.headerTitle}>{session ? (session.thread === 'main' ? '助手' : session.profile === 'assistant' && session.incognito ? `临时对话 · ${session.title || '新对话'}` : session.title || '新对话') : ''}</div>
           {session?.timeline.running && <span className={styles.runningBadge}>执行中</span>}
           {session && (
             <button type="button" className={clsx(styles.iconButton, styles.desktopOnly)} onClick={togglePanel} title={panelOpen ? '收起面板' : '展开面板'}>
@@ -93,35 +96,28 @@ export function App() {
   )
 }
 
-const PROFILES = [
-  { value: 'assistant', label: '助手', icon: Sparkles, title: '今天有什么可以帮你？', hint: '查找比较、出行、办事、资料、提醒' },
-  { value: 'engineering', label: '工程', icon: Code2, title: '我们今天做些什么？', hint: '编码、调试、项目与自动化' },
-] as const
-
 function Home({ onOpenStats }: { onOpenStats: () => void }) {
-  const profile = useStore((s) => s.nextSession.profile)
-  const setNextSession = useStore((s) => s.setNextSession)
-  const current = PROFILES.find((p) => p.value === profile) ?? PROFILES[0]
+  const mode = useSettings((s) => s.mode)
+  const incognito = useStore((s) => s.nextSession.incognito)
+  const cwd = useStore((s) => s.nextSession.cwd ?? s.info?.defaultCwd ?? '')
+  // Assistant mode only shows a home page for temporary chats; otherwise the main conversation opens.
+  if (mode === 'assistant' && !incognito) return <div className={styles.home} />
+  const [title, hint] =
+    mode === 'assistant'
+      ? ['临时对话', '不会读取也不会写入长期记忆，适合一次性的问题']
+      : ['我们今天做些什么？', cwd ? `在「${folderName(cwd)}」中 · 编码、调试、项目与自动化` : '编码、调试、项目与自动化']
   return (
     <div className={styles.home}>
-      <div className={styles.profileSwitch} role="radiogroup" aria-label="模式">
-        {PROFILES.map(({ value, label, icon: Icon }) => (
-          <button type="button" key={value} role="radio" aria-checked={profile === value} className={clsx(styles.profileOption, profile === value && styles.profileOptionOn)} onClick={() => setNextSession({ profile: value })}>
-            <Icon size={14} /> {label}
-          </button>
-        ))}
-      </div>
-      <motion.h1 key={current.value} className={styles.homeTitle} initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.35, ease: [0.2, 0.8, 0.2, 1] }}>
-        {current.title}
+      <motion.h1 key={title} className={styles.homeTitle} initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.35, ease: [0.2, 0.8, 0.2, 1] }}>
+        {title}
       </motion.h1>
-      <p className={styles.homeHint}>{current.hint}</p>
+      <p className={styles.homeHint}>{hint}</p>
       <motion.div layoutId="composer" transition={COMPOSER_SPRING} className={styles.homeComposer}>
         <Composer home onOpenStats={onOpenStats} />
       </motion.div>
     </div>
   )
 }
-
 function SessionView({ onOpenStats }: { onOpenStats: () => void }) {
   const session = useCurrentSession()
   const pending = useStore((s) => s.pending)
@@ -140,7 +136,13 @@ function SessionView({ onOpenStats }: { onOpenStats: () => void }) {
   const requests = Object.values(pending).filter((r) => r.sessionId === session.id)
   return (
     <div className={styles.sessionView} style={{ '--composer-h': `${composerHeight}px` } as React.CSSProperties}>
-      <Timeline items={session.timeline.items} running={session.timeline.running} onRegenerate={() => void regenerate()} />
+      <Timeline items={session.timeline.items} running={session.timeline.running} onRegenerate={() => void regenerate()} header={session.thread === 'main' ? <MainHistory currentId={session.id} /> : undefined} />
+      {session.thread === 'main' && session.timeline.items.length === 0 && !session.status.running && (
+        <div className={styles.mainEmpty}>
+          <h1 className={styles.homeTitle}>今天有什么可以帮你？</h1>
+          <p className={styles.homeHint}>查找比较、出行、办事、资料、提醒。这里是一段持续的对话，我会记住你告诉我的事。</p>
+        </div>
+      )}
       <div ref={bottom} className={styles.bottom}>
         <div>
           <ActionSheet requests={requests} onRespond={(id, response) => void respond(id, response)} />
@@ -151,4 +153,28 @@ function SessionView({ onOpenStats }: { onOpenStats: () => void }) {
       </div>
     </div>
   )
+}
+
+/**
+ * Keeps what is on screen consistent with the sidebar mode: assistant mode shows the main
+ * conversation (or a temporary chat); engineering mode never shows assistant chats.
+ */
+function useModeSync() {
+  const mode = useSettings((s) => s.mode)
+  const connection = useStore((s) => s.connection)
+  const currentId = useStore((s) => s.currentId)
+  const current = useCurrentSession()
+  const incognito = useStore((s) => s.nextSession.incognito)
+  const profile = useStore((s) => s.nextSession.profile)
+  useEffect(() => {
+    if (connection !== 'open') return
+    const { openMain, newInProject, setNextSession } = useStore.getState()
+    if (mode === 'assistant') {
+      if (profile !== 'assistant') setNextSession({ profile: 'assistant' })
+      if (!currentId && !incognito) void openMain()
+    } else {
+      if (profile !== 'engineering' || (!currentId && incognito)) setNextSession({ profile: 'engineering', incognito: false })
+      if (current?.profile === 'assistant') newInProject()
+    }
+  }, [mode, connection, currentId, current?.profile, incognito, profile])
 }

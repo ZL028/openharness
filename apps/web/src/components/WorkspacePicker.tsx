@@ -31,7 +31,8 @@ function crumbs(path: string): Array<{ label: string; path: string }> {
 }
 
 /** Workspace chip in the composer. Locked once a session exists: a session's cwd never changes. */
-export function WorkspacePicker({ value, locked }: { value: string; locked: boolean }) {
+/** Folder picker. By default it sets the next session's folder; `onChoose` + `children` reuse it elsewhere (e.g. adding a project). */
+export function WorkspacePicker({ value, locked, onChoose, children, side = 'top' }: { value: string; locked: boolean; onChoose?: (path: string) => void; children?: React.ReactNode; side?: 'top' | 'bottom' | 'right' }) {
   const sessions = useStore((s) => s.sessions)
   const hidden = useStore((s) => s.settings?.hiddenWorkspaces)
   const { setNextSession, updateSettings } = useStore.getState()
@@ -51,7 +52,8 @@ export function WorkspacePicker({ value, locked }: { value: string; locked: bool
   }, [sessions, value, hidden])
 
   const choose = (path: string) => {
-    setNextSession({ cwd: path })
+    if (onChoose) onChoose(path)
+    else setNextSession({ cwd: path })
     setOpen(false)
   }
   const browse = async (path?: string) => {
@@ -82,12 +84,14 @@ export function WorkspacePicker({ value, locked }: { value: string; locked: bool
   return (
     <Popover.Root open={open} onOpenChange={setOpen}>
       <Popover.Trigger asChild>
-        <button type="button" className={styles.chip} title={value}>
-          <Folder size={13} /> {folderName(value)} <ChevronDown size={12} />
-        </button>
+        {children ?? (
+          <button type="button" className={styles.chip} title={value}>
+            <Folder size={13} /> {folderName(value)} <ChevronDown size={12} />
+          </button>
+        )}
       </Popover.Trigger>
       <Popover.Portal>
-        <Popover.Content className={clsx('floating', styles.folderPanel)} side="top" align="start" sideOffset={10}>
+        <Popover.Content className={clsx('floating', styles.folderPanel)} side={side} align="start" sideOffset={10}>
           {browsing ? (
             <>
               <div className={styles.crumbs}>

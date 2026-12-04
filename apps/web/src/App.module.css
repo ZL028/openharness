@@ -2450,3 +2450,269 @@
 .chevronOpen {
   transform: rotate(90deg);
 }
+
+/* ---------- Sidebar: mode switch, assistant navigation, projects ---------- */
+.modeSwitch {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 2px;
+  margin: 0 2px 10px;
+  padding: 3px;
+  border-radius: 11px;
+  background: var(--surface-2);
+  box-shadow: inset 0 0 0 1px var(--border);
+}
+
+.modeOption {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 6px 0;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: var(--text-muted);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background 0.15s, color 0.15s, box-shadow 0.15s;
+}
+
+.modeOption:hover {
+  color: var(--text);
+}
+
+.modeOptionOn,
+.modeOptionOn:hover {
+  background: var(--glass-strong);
+  box-shadow:
+    inset 0 0 0 1px var(--border),
+    var(--shadow);
+  color: var(--text);
+}
+
+.navList {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding: 2px 0;
+  overflow: auto;
+}
+
+.navItem {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 36px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 9px;
+  background: none;
+  color: var(--text-muted);
+  font: inherit;
+  font-size: 13.5px;
+  text-align: left;
+  cursor: pointer;
+  transition: background 0.15s, color 0.15s;
+}
+
+.navItem:hover {
+  background: var(--glass-hover);
+  color: var(--text);
+}
+
+.navItemActive,
+.navItemActive:hover {
+  background: var(--glass-hover);
+  box-shadow: inset 0 0 0 1px var(--border);
+  color: var(--text);
+  font-weight: 500;
+}
+
+.navLabel {
+  flex: 1;
+}
+
+.navHint {
+  font-size: 11px;
+  color: var(--accent);
+}
+
+.navGap {
+  height: 10px;
+}
+
+.historyDialog {
+  width: min(520px, calc(100vw - 32px));
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  max-height: min(640px, calc(100vh - 80px));
+}
+
+.historyHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.historyHead .dialogTitle {
+  margin: 0;
+}
+
+.historyList {
+  flex: 1;
+  min-height: 120px;
+  overflow: auto;
+  margin: 0 -6px;
+  padding: 0 6px;
+}
+
+.projectsHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-right: 4px;
+}
+
+.project + .project {
+  margin-top: 2px;
+}
+
+.projectRow {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  height: 32px;
+  padding: 0 4px 0 6px;
+  border-radius: 9px;
+  color: var(--text-muted);
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  outline: none;
+  transition: background 0.15s, color 0.15s;
+}
+
+.projectRow:hover,
+.projectRow:focus-visible {
+  background: var(--glass-hover);
+  color: var(--text);
+}
+
+.projectRowActive {
+  color: var(--text);
+}
+
+.projectChevron {
+  flex: none;
+  color: var(--text-faint);
+  transition: transform 0.15s ease;
+}
+
+.projectChevronOpen {
+  transform: rotate(90deg);
+}
+
+.projectName {
+  flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.projectAction {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  flex: none;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--text-faint);
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity 0.15s, background 0.15s, color 0.15s;
+}
+
+.projectRow:hover .projectAction,
+.projectRow:focus-within .projectAction {
+  opacity: 1;
+}
+
+.projectAction:hover {
+  background: var(--glass-strong);
+  color: var(--text);
+}
+
+.projectSessions {
+  padding-left: 14px;
+}
+
+.projectEmpty {
+  padding: 4px 10px 6px;
+  font-size: 12px;
+  color: var(--text-faint);
+}
+
+/* ---------- Main conversation: earlier segments ---------- */
+.mainHistory {
+  padding-top: 8px;
+}
+
+.mainHistoryMore {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 4px auto 12px;
+  padding: 5px 14px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--glass-hover);
+  box-shadow: inset 0 0 0 1px var(--border);
+  color: var(--text-muted);
+  font: inherit;
+  font-size: 12.5px;
+  cursor: pointer;
+}
+
+.mainHistoryMore:hover:not(:disabled) {
+  color: var(--text);
+}
+
+.dayDivider {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 14px 0;
+  color: var(--text-faint);
+  font-size: 11.5px;
+}
+
+.dayDivider::before,
+.dayDivider::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: var(--border);
+}
+
+.mainEmpty {
+  position: absolute;
+  inset: 0 0 var(--composer-h, 120px);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 0 24px;
+  text-align: center;
+  pointer-events: none;
+}

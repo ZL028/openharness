@@ -2,6 +2,7 @@ import { create } from 'zustand'
 
 export type ThemePreference = 'system' | 'light' | 'dark'
 export type FontSize = 'small' | 'medium' | 'large'
+export type AppMode = 'assistant' | 'engineering'
 
 interface Settings {
   theme: ThemePreference
@@ -9,6 +10,9 @@ interface Settings {
   sidebarOpen: boolean
   panelOpen: boolean
   notifications: boolean
+  /** Which half of the app is shown: the personal assistant or engineering projects. */
+  mode: AppMode
+  setMode(mode: AppMode): void
   setTheme(theme: ThemePreference): void
   setFontSize(size: FontSize): void
   toggleSidebar(): void
@@ -31,8 +35,8 @@ function load(): Partial<Settings> {
 export const useSettings = create<Settings>()((set, get) => {
   const saved = load()
   const persist = () => {
-    const { theme, fontSize, sidebarOpen, panelOpen, notifications } = get()
-    localStorage.setItem(KEY, JSON.stringify({ theme, fontSize, sidebarOpen, panelOpen, notifications }))
+    const { theme, fontSize, sidebarOpen, panelOpen, notifications, mode } = get()
+    localStorage.setItem(KEY, JSON.stringify({ theme, fontSize, sidebarOpen, panelOpen, notifications, mode }))
     apply()
   }
   return {
@@ -41,6 +45,8 @@ export const useSettings = create<Settings>()((set, get) => {
     sidebarOpen: saved.sidebarOpen ?? true,
     panelOpen: saved.panelOpen ?? true,
     notifications: saved.notifications ?? false,
+    mode: saved.mode ?? ((localStorage.getItem('openharness-profile') as AppMode | null) ?? 'assistant'),
+    setMode: (mode) => (set({ mode }), persist()),
     setTheme: (theme) => (set({ theme }), persist()),
     setFontSize: (fontSize) => (set({ fontSize }), persist()),
     toggleSidebar: () => (set((s) => ({ sidebarOpen: !s.sidebarOpen })), persist()),

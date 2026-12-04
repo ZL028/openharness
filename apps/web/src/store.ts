@@ -29,6 +29,7 @@ import { enableMapSet } from 'immer'
 import { create } from 'zustand'
 import { immer } from 'zustand/middleware/immer'
 import { readToken, RpcClient, rpcUrl, type ConnectionState } from './rpc.ts'
+import { useSettings } from './settings.ts'
 
 enableMapSet()
 
@@ -38,6 +39,8 @@ export interface OpenSession {
   title: string
   profile: ProfileName
   incognito: boolean
+  /** main: the assistant's continuous conversation. */
+  thread?: 'main'
   timeline: Timeline
   status: SessionStatus
 }
@@ -95,6 +98,12 @@ interface Actions {
   /** Sends the latest user message again as a new turn. */
   regenerate(): Promise<void>
   newSession(): void
+  /** Open the assistant's main conversation (its current segment). */
+  openMain(): Promise<void>
+  /** A one-off assistant chat that neither reads nor writes memory. */
+  startTemporary(): void
+  /** A new engineering conversation, optionally in a given project folder. */
+  newInProject(cwd?: string): void
   setDraft(text: string): void
   updateSettings(patch: Partial<AppSettingsView>): Promise<void>
   setNextSession(patch: Partial<State['nextSession']>): void
@@ -144,7 +153,7 @@ export const useStore = create<State & Actions>()(
         for (const event of opened.snapshot) applyEvent(timeline, event)
         timeline.running = opened.status.running
         timeline.planMode = opened.status.planMode
-        s.open[opened.sessionId] = { id: opened.sessionId, cwd: opened.cwd, title: opened.title, profile: opened.profile ?? 'engineering', incognito: !!opened.incognito, timeline, status: opened.status }
+        s.open[opened.sessionId] = { id: opened.sessionId, cwd: opened.cwd, title: opened.title, profile: opened.profile ?? 'engineering', incognito: !!opened.incognito, ...(opened.thread ? { thread: opened.thread } : {}), timeline, status: opened.status }
         for (const request of opened.pending) s.pending[request.requestId] = request
         s.currentId = opened.sessionId
       })
@@ -185,6 +194,13 @@ export const useStore = create<State & Actions>()(
         case 'memory/saved':
           set({ savedNotice: params as Notifications['memory/saved'] })
           break
+        case 'assistant/rolled': {
+          // The main conversation continued in a fresh segment: follow it if it is on screen.
+          const { from, to } = params as Notifications['assistant/rolled']
+          if (get().currentId === from) void get().select(to)
+          void get().refreshSessions()
+          break
+        }
         case 'app/notify': {
           const notice = params as Notifications['app/notify']
           set((s) => {
@@ -251,6 +267,7 @@ export const useStore = create<State & Actions>()(
                 await get().refreshSessions()
                 const current = get().currentId ?? new URLSearchParams(location.search).get('session') ?? undefined
                 if (current) await get().select(current)
+                else if (useSettings.getState().mode === 'assistant') await get().openMain()
               } catch (error) {
                 fail(error)
               }
@@ -387,6 +404,26 @@ export const useStore = create<State & Actions>()(
       newSession() {
         set({ currentId: undefined })
         history.replaceState(null, '', location.pathname)
+      },
+
+      async openMain() {
+        try {
+          const opened = await rpc().call('assistant/main', {})
+          load(opened)
+          history.replaceState(null, '', `?session=${encodeURIComponent(opened.sessionId)}`)
+        } catch (error) {
+          fail(error)
+        }
+      },
+
+      startTemporary() {
+        get().setNextSession({ profile: 'assistant', incognito: true })
+        get().newSession()
+      },
+
+      newInProject(cwd) {
+        get().setNextSession({ profile: 'engineering', incognito: false, ...(cwd ? { cwd } : {}) })
+        get().newSession()
       },
 
       async updateSettings(patch) {

@@ -1,51 +1,55 @@
 import type { SessionSummaryView } from '@openharness/protocol'
 import clsx from 'clsx'
-import { Ellipsis, PanelLeftClose, Pencil, Pin, PinOff, Search, Settings2, Sparkles, SquarePen, Trash2 } from 'lucide-react'
-import { AlertDialog, DropdownMenu } from 'radix-ui'
+import {
+  AlarmClock,
+  ChevronRight,
+  Code2,
+  Ellipsis,
+  EyeOff,
+  Folder,
+  FolderPlus,
+  History,
+  PanelLeftClose,
+  Pencil,
+  Pin,
+  PinOff,
+  Plus,
+  Search,
+  Settings2,
+  Sparkles,
+  SquarePen,
+  Trash2,
+  UserRound,
+  X,
+} from 'lucide-react'
+import { AlertDialog, Dialog, DropdownMenu } from 'radix-ui'
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { useSettings } from '../settings.ts'
-import { useStore } from '../store.ts'
+import { useSettings, type AppMode } from '../settings.ts'
+import { useCurrentSession, useStore } from '../store.ts'
 import styles from '../App.module.css'
 import { openSettings } from './SettingsDialog.tsx'
+import { folderName, WorkspacePicker } from './WorkspacePicker.tsx'
 
-function groupOf(iso: string): string {
-  const day = new Date(iso)
-  const today = new Date()
-  today.setHours(0, 0, 0, 0)
-  const diff = (today.getTime() - new Date(day.getFullYear(), day.getMonth(), day.getDate()).getTime()) / 86_400_000
-  if (diff <= 0) return '今天'
-  if (diff <= 1) return '昨天'
-  if (diff <= 7) return '最近 7 天'
-  return '更早'
-}
+const MODES: Array<{ value: AppMode; label: string; icon: typeof Sparkles }> = [
+  { value: 'assistant', label: '助手', icon: Sparkles },
+  { value: 'engineering', label: '工程', icon: Code2 },
+]
 
 export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
-  const sessions = useStore((s) => s.sessions)
-  const currentId = useStore((s) => s.currentId)
-  const select = useStore((s) => s.select)
-  const newSession = useStore((s) => s.newSession)
+  const mode = useSettings((s) => s.mode)
+  const setMode = useSettings((s) => s.setMode)
   const toggleSidebar = useSettings((s) => s.toggleSidebar)
-  const [query, setQuery] = useState('')
-  const hits = useStore((s) => s.searchHits)
-  const searchSessions = useStore((s) => s.searchSessions)
-  useEffect(() => {
-    const timer = setTimeout(() => void searchSessions(query), 250)
-    return () => clearTimeout(timer)
-  }, [query, searchSessions])
+  const current = useCurrentSession()
+  const { openMain, newInProject } = useStore.getState()
 
-  const groups = useMemo(() => {
-    const q = query.trim().toLowerCase()
-    const filtered = q ? sessions.filter((s) => s.title.toLowerCase().includes(q)) : sessions
-    const map = new Map<string, SessionSummaryView[]>()
-    const pinned = filtered.filter((s) => s.pinned)
-    if (pinned.length) map.set('置顶', pinned)
-    for (const s of filtered) {
-      if (s.pinned) continue
-      const key = groupOf(s.updatedAt)
-      map.set(key, [...(map.get(key) ?? []), s])
-    }
-    return [...map.entries()]
-  }, [sessions, query])
+  // Switching modes shows that mode's own place: the main conversation, or a new chat in the current project.
+  const switchMode = (next: AppMode) => {
+    if (next === mode) return
+    setMode(next)
+    if (next === 'assistant') void openMain()
+    else newInProject(current?.profile === 'engineering' ? current.cwd : undefined)
+    onNavigate?.()
+  }
 
   return (
     <aside className={clsx(styles.sidebar, 'glass')}>
@@ -60,11 +64,183 @@ export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
           <PanelLeftClose size={16} />
         </button>
       </div>
+      <div className={styles.modeSwitch} role="radiogroup" aria-label="模式">
+        {MODES.map(({ value, label, icon: Icon }) => (
+          <button type="button" key={value} role="radio" aria-checked={mode === value} className={clsx(styles.modeOption, mode === value && styles.modeOptionOn)} onClick={() => switchMode(value)}>
+            <Icon size={13} /> {label}
+          </button>
+        ))}
+      </div>
+      {mode === 'assistant' ? <AssistantNav {...(onNavigate ? { onNavigate } : {})} /> : <ProjectNav {...(onNavigate ? { onNavigate } : {})} />}
+      <div className={styles.sidebarFooter}>
+        <button type="button" className={styles.footerButton} onClick={() => openSettings()}>
+          <Settings2 size={15} /> 设置
+        </button>
+      </div>
+    </aside>
+  )
+}
+
+function NavItem({ icon: Icon, label, hint, active, onClick }: { icon: typeof Sparkles; label: string; hint?: string; active?: boolean; onClick: () => void }) {
+  return (
+    <button type="button" className={clsx(styles.navItem, active && styles.navItemActive)} onClick={onClick}>
+      <Icon size={15} />
+      <span className={styles.navLabel}>{label}</span>
+      {hint && <span className={styles.navHint}>{hint}</span>}
+    </button>
+  )
+}
+
+/** Assistant mode: one continuous conversation, no list; older and temporary chats live under 历史. */
+function AssistantNav({ onNavigate }: { onNavigate?: () => void }) {
+  const current = useCurrentSession()
+  const currentId = useStore((s) => s.currentId)
+  const nextIncognito = useStore((s) => s.nextSession.incognito)
+  const running = useStore((s) => s.sessions.some((x) => x.thread === 'main' && x.running))
+  const { openMain, startTemporary } = useStore.getState()
+  const [historyOpen, setHistoryOpen] = useState(false)
+  const go = (fn: () => void) => {
+    fn()
+    onNavigate?.()
+  }
+  return (
+    <div className={styles.navList}>
+      <NavItem icon={Sparkles} label="对话" hint={running ? '执行中' : undefined} active={current?.thread === 'main'} onClick={() => go(() => void openMain())} />
+      <NavItem icon={EyeOff} label="临时对话" active={(!currentId && nextIncognito) || (!!current?.incognito && current.thread !== 'main')} onClick={() => go(startTemporary)} />
+      <div className={styles.navGap} />
+      <NavItem icon={AlarmClock} label="目标与提醒" onClick={() => openSettings('reminders')} />
+      <NavItem icon={UserRound} label="关于我" onClick={() => openSettings('memory')} />
+      <NavItem icon={History} label="历史" onClick={() => setHistoryOpen(true)} />
+      <HistoryDialog open={historyOpen} onOpenChange={setHistoryOpen} {...(onNavigate ? { onNavigate } : {})} />
+    </div>
+  )
+}
+
+/** Earlier assistant chats (before the main conversation existed) and temporary chats, searchable. */
+function HistoryDialog({ open, onOpenChange, onNavigate }: { open: boolean; onOpenChange: (open: boolean) => void; onNavigate?: () => void }) {
+  const sessions = useStore((s) => s.sessions)
+  const currentId = useStore((s) => s.currentId)
+  const select = useStore((s) => s.select)
+  const hits = useStore((s) => s.searchHits)
+  const searchSessions = useStore((s) => s.searchSessions)
+  const [query, setQuery] = useState('')
+  useEffect(() => {
+    const timer = setTimeout(() => void searchSessions(query), 250)
+    return () => clearTimeout(timer)
+  }, [query, searchSessions])
+  const chats = useMemo(() => {
+    const q = query.trim().toLowerCase()
+    return sessions.filter((s) => s.profile === 'assistant' && s.thread !== 'main' && (!q || s.title.toLowerCase().includes(q)))
+  }, [sessions, query])
+  const assistantIds = new Set(sessions.filter((s) => s.profile === 'assistant').map((s) => s.id))
+  const open_ = (id: string) => {
+    void select(id)
+    onOpenChange(false)
+    onNavigate?.()
+  }
+  return (
+    <Dialog.Root open={open} onOpenChange={onOpenChange}>
+      <Dialog.Portal>
+        <Dialog.Overlay className={styles.overlay} />
+        <Dialog.Content className={clsx(styles.dialog, styles.historyDialog, 'floating')} aria-describedby={undefined}>
+          <div className={styles.historyHead}>
+            <Dialog.Title className={styles.dialogTitle}>历史</Dialog.Title>
+            <Dialog.Close asChild>
+              <button type="button" className={styles.iconButton} aria-label="关闭">
+                <X size={15} />
+              </button>
+            </Dialog.Close>
+          </div>
+          <label className={styles.search}>
+            <Search size={14} />
+            <input autoFocus value={query} onChange={(e) => setQuery(e.target.value)} placeholder="搜索助手的对话内容" />
+          </label>
+          <div className={styles.historyList}>
+            {query.trim().length >= 2 &&
+              hits
+                .filter((h) => assistantIds.has(h.sessionId))
+                .map((hit) => (
+                  <button type="button" key={`hit-${hit.sessionId}`} className={clsx(styles.hitItem, hit.sessionId === currentId && styles.sessionActive)} onClick={() => open_(hit.sessionId)}>
+                    <span className={styles.hitTitle}>{hit.title || '助手对话'}</span>
+                    <span className={styles.hitSnippet}>{hit.snippet.replace(/[[\]]/g, '')}</span>
+                  </button>
+                ))}
+            {chats.map((s) => (
+              <SessionItem key={s.id} session={s} active={s.id === currentId} onSelect={() => open_(s.id)} />
+            ))}
+            {chats.length === 0 && <div className={styles.empty}>{query ? '没有匹配的对话' : '没有其他对话。和助手的日常对话都在「助手」里。'}</div>}
+          </div>
+        </Dialog.Content>
+      </Dialog.Portal>
+    </Dialog.Root>
+  )
+}
+
+interface Project {
+  path: string
+  sessions: SessionSummaryView[]
+  latest: string
+}
+
+/** Engineering mode: conversations grouped by project folder. */
+function ProjectNav({ onNavigate }: { onNavigate?: () => void }) {
+  const sessions = useStore((s) => s.sessions)
+  const added = useStore((s) => s.settings?.projects)
+  const currentId = useStore((s) => s.currentId)
+  const current = useCurrentSession()
+  const nextCwd = useStore((s) => s.nextSession.cwd)
+  const defaultCwd = useStore((s) => s.info?.defaultCwd ?? '')
+  const { select, newInProject, updateSettings } = useStore.getState()
+  const hits = useStore((s) => s.searchHits)
+  const searchSessions = useStore((s) => s.searchSessions)
+  const [query, setQuery] = useState('')
+  useEffect(() => {
+    const timer = setTimeout(() => void searchSessions(query), 250)
+    return () => clearTimeout(timer)
+  }, [query, searchSessions])
+
+  const projects = useMemo(() => {
+    const map = new Map<string, Project>()
+    const key = (p: string) => p.replace(/[\\/]+$/, '').toLowerCase()
+    for (const s of sessions) {
+      if (s.profile !== 'engineering' || s.thread) continue
+      const entry = map.get(key(s.cwd)) ?? { path: s.cwd, sessions: [], latest: '' }
+      entry.sessions.push(s)
+      if (s.updatedAt > entry.latest) entry.latest = s.updatedAt
+      map.set(key(s.cwd), entry)
+    }
+    for (const path of added ?? []) if (!map.has(key(path))) map.set(key(path), { path, sessions: [], latest: '' })
+    return [...map.values()].toSorted((a, b) => b.latest.localeCompare(a.latest))
+  }, [sessions, added])
+
+  const activeProject = (current?.profile === 'engineering' ? current.cwd : currentId ? undefined : nextCwd)?.toLowerCase()
+  const [expanded, setExpanded] = useState<Set<string>>(() => new Set())
+  const isOpen = (p: Project) => expanded.has(p.path.toLowerCase()) || p.path.toLowerCase() === activeProject || (expanded.size === 0 && p === projects[0])
+  const toggle = (p: Project) =>
+    setExpanded((set) => {
+      const next = new Set(set.size === 0 && projects[0] ? [projects[0].path.toLowerCase()] : set)
+      const k = p.path.toLowerCase()
+      if (isOpen(p)) next.delete(k)
+      else next.add(k)
+      return next
+    })
+  const q = query.trim().toLowerCase()
+  const engineeringIds = new Set(sessions.filter((s) => s.profile === 'engineering').map((s) => s.id))
+
+  const addProject = (path: string) => {
+    void updateSettings({ projects: [...new Set([...(added ?? []), path])] })
+    setExpanded((set) => new Set([...set, path.toLowerCase()]))
+    newInProject(path)
+    onNavigate?.()
+  }
+
+  return (
+    <>
       <button
         type="button"
         className={styles.newButton}
         onClick={() => {
-          newSession()
+          newInProject(current?.profile === 'engineering' ? current.cwd : undefined)
           onNavigate?.()
         }}
       >
@@ -75,49 +251,94 @@ export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
         <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="搜索" />
       </label>
       <div className={styles.sessionList}>
-        {groups.length === 0 && hits.length === 0 && <div className={styles.empty}>{query ? '没有匹配的对话' : '还没有对话'}</div>}
-        {query.trim().length >= 2 && hits.length > 0 && (
+        {q.length >= 2 && hits.some((h) => engineeringIds.has(h.sessionId)) && (
           <section>
             <div className={styles.groupLabel}>内容匹配</div>
-            {hits.map((hit) => (
-              <button
-                type="button"
-                key={hit.sessionId}
-                className={clsx(styles.hitItem, hit.sessionId === currentId && styles.sessionActive)}
-                onClick={() => {
-                  void select(hit.sessionId)
-                  onNavigate?.()
-                }}
-              >
-                <span className={styles.hitTitle}>{hit.title || '新对话'}</span>
-                <span className={styles.hitSnippet}>{hit.snippet.replace(/[[\]]/g, '')}</span>
-              </button>
-            ))}
+            {hits
+              .filter((h) => engineeringIds.has(h.sessionId))
+              .map((hit) => (
+                <button
+                  type="button"
+                  key={hit.sessionId}
+                  className={clsx(styles.hitItem, hit.sessionId === currentId && styles.sessionActive)}
+                  onClick={() => {
+                    void select(hit.sessionId)
+                    onNavigate?.()
+                  }}
+                >
+                  <span className={styles.hitTitle}>{hit.title || '新对话'}</span>
+                  <span className={styles.hitSnippet}>{hit.snippet.replace(/[[\]]/g, '')}</span>
+                </button>
+              ))}
           </section>
         )}
-        {groups.map(([label, items]) => (
-          <section key={label}>
-            <div className={styles.groupLabel}>{label}</div>
-            {items.map((s) => (
-              <SessionItem
-                key={s.id}
-                session={s}
-                active={s.id === currentId}
-                onSelect={() => {
-                  void select(s.id)
-                  onNavigate?.()
-                }}
-              />
-            ))}
-          </section>
-        ))}
+        <div className={styles.projectsHead}>
+          <span className={styles.groupLabel}>项目</span>
+          <WorkspacePicker value={defaultCwd} locked={false} onChoose={addProject} side="right">
+            <button type="button" className={styles.iconButton} title="添加项目（选择一个文件夹）">
+              <FolderPlus size={14} />
+            </button>
+          </WorkspacePicker>
+        </div>
+        {projects.length === 0 && <div className={styles.empty}>还没有项目。点右上角添加一个文件夹。</div>}
+        {projects.map((p) => {
+          const items = (q ? p.sessions.filter((s) => s.title.toLowerCase().includes(q)) : p.sessions).toSorted((a, b) => Number(b.pinned) - Number(a.pinned) || b.updatedAt.localeCompare(a.updatedAt))
+          if (q && items.length === 0) return null
+          const openNow = q ? true : isOpen(p)
+          return (
+            <section key={p.path} className={styles.project}>
+              <div className={clsx(styles.projectRow, p.path.toLowerCase() === activeProject && styles.projectRowActive)} role="button" tabIndex={0} onClick={() => toggle(p)} onKeyDown={(e) => e.key === 'Enter' && toggle(p)} title={p.path}>
+                <ChevronRight size={13} className={clsx(styles.projectChevron, openNow && styles.projectChevronOpen)} />
+                <Folder size={14} />
+                <span className={styles.projectName}>{folderName(p.path)}</span>
+                {p.sessions.some((s) => s.running) && <span className={styles.runningDot} title="执行中" />}
+                <button
+                  type="button"
+                  className={styles.projectAction}
+                  title="在这个项目里新建对话"
+                  onClick={(e) => {
+                    e.stopPropagation()
+                    newInProject(p.path)
+                    onNavigate?.()
+                  }}
+                >
+                  <Plus size={14} />
+                </button>
+                {p.sessions.length === 0 && (
+                  <button
+                    type="button"
+                    className={styles.projectAction}
+                    title="从列表移除（不删除文件夹）"
+                    onClick={(e) => {
+                      e.stopPropagation()
+                      void updateSettings({ projects: (added ?? []).filter((x) => x !== p.path) })
+                    }}
+                  >
+                    <X size={13} />
+                  </button>
+                )}
+              </div>
+              {openNow && (
+                <div className={styles.projectSessions}>
+                  {items.length === 0 && <div className={styles.projectEmpty}>还没有对话</div>}
+                  {items.map((s) => (
+                    <SessionItem
+                      key={s.id}
+                      session={s}
+                      active={s.id === currentId}
+                      onSelect={() => {
+                        void select(s.id)
+                        onNavigate?.()
+                      }}
+                    />
+                  ))}
+                </div>
+              )}
+            </section>
+          )
+        })}
       </div>
-      <div className={styles.sidebarFooter}>
-        <button type="button" className={styles.footerButton} onClick={() => openSettings()}>
-          <Settings2 size={15} /> 设置
-        </button>
-      </div>
-    </aside>
+    </>
   )
 }
 

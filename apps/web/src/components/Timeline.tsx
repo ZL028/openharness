@@ -38,7 +38,21 @@ function toRows(items: TimelineItem[]): Row[] {
   flush()
   return rows
 }
-export function Timeline({ items, running, onRegenerate, children }: { items: TimelineItem[]; running: boolean; onRegenerate: () => void; children?: React.ReactNode }) {
+/** Read-only rendering of a finished timeline (older segments of the main conversation); not virtualised. */
+export function StaticTimeline({ items }: { items: TimelineItem[] }) {
+  const rows = useMemo(() => toRows(items), [items])
+  return (
+    <>
+      {rows.map((row) => (
+        <div key={row.key} className={styles.row} style={{ position: 'relative', transform: 'none' }}>
+          {'explore' in row ? <ExploreGroup tools={row.explore} /> : <Item item={row.item} canRegenerate={false} onRegenerate={() => undefined} />}
+        </div>
+      ))}
+    </>
+  )
+}
+
+export function Timeline({ items, running, onRegenerate, children, header }: { items: TimelineItem[]; running: boolean; onRegenerate: () => void; children?: React.ReactNode; header?: React.ReactNode }) {
   const scrollRef = useRef<HTMLDivElement>(null)
   const listRef = useRef<HTMLDivElement>(null)
   const following = useRef(true)
@@ -102,6 +116,7 @@ export function Timeline({ items, running, onRegenerate, children }: { items: Ti
     <div className={styles.timelineWrap}>
       <div ref={scrollRef} className={styles.scroller} tabIndex={-1}>
         <div className={styles.column}>
+          {header}
           <div ref={listRef} style={{ height: totalSize, position: 'relative' }}>
             {visible.map((virtual) => {
               const row = rows[virtual.index]!
