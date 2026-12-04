@@ -8,3 +8,4 @@ coverage/
 .DS_Store
 apps/app/build/
 apps/app/release/
+apps/app/release-*/
