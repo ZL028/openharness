@@ -146,7 +146,9 @@ export class SessionHub {
     if (previous.meta.thread !== 'main') throw new HubError('只有助手主对话可以换段', 'invalid')
     if (live.runtime.agent.running) throw new HubError('正在执行，稍后再试', 'conflict')
     const compaction = previous.events.findLast((e) => e.type === 'compaction')
-    const recap = (compaction?.type === 'compaction' ? compaction.summary : '') || memoryStore().summary(sessionId) || ''
+    const recap = [compaction?.type === 'compaction' ? compaction.summary : memoryStore().summary(sessionId), lastExchanges(previous.events.slice(compaction ? previous.events.lastIndexOf(compaction) : 0))]
+      .filter(Boolean)
+      .join('\n\nMost recent messages:\n')
     const opened = await this.create({ profile: 'assistant', thread: 'main', previous: sessionId })
     const next = this.#live.get(opened.sessionId)
     next?.runtime.session.append({
@@ -624,4 +626,25 @@ export class SessionHub {
       },
     }
   }
+}
+
+/** The last few user / assistant messages of a segment, verbatim but trimmed, for the next segment's recap. */
+function lastExchanges(events: readonly SessionEvent[], maxChars = 4000): string {
+  const lines: string[] = []
+  for (const event of events) {
+    if (event.type === 'user_message' && event.source === 'user') lines.push(`USER: ${event.content.flatMap((b) => (b.type === 'text' ? [b.text] : [])).join(' ')}`)
+    if (event.type === 'assistant_message') {
+      const text = event.content.flatMap((b) => (b.type === 'text' ? [b.text] : [])).join(' ').trim()
+      if (text) lines.push(`ASSISTANT: ${text}`)
+    }
+  }
+  const out: string[] = []
+  let size = 0
+  for (const line of lines.toReversed()) {
+    const clipped = line.length > 1200 ? `${line.slice(0, 1200)}…` : line
+    if (size + clipped.length > maxChars) break
+    out.unshift(clipped)
+    size += clipped.length
+  }
+  return out.join('\n')
 }
