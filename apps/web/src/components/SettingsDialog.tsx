@@ -23,7 +23,7 @@ const TABS: Array<[Tab, string, typeof Palette]> = [
   ['skills', '技能', BookOpen],
   ['connectors', '连接器', Plug],
   ['reminders', '提醒', AlarmClock],
-  ['memory', '记忆', Brain],
+  ['memory', '关于我', Brain],
   ['permissions', '权限', ShieldAlert],
 ]
 
@@ -193,10 +193,12 @@ function AssistantPage() {
   )
 }
 
-const KINDS: Array<[MemoryView['kind'], string]> = [
-  ['profile', '关于我'],
-  ['fact', '事实与笔记'],
-  ['project', '项目'],
+const CATEGORIES: Array<[MemoryView['category'], string]> = [
+  ['basic', '基本情况'],
+  ['life', '兴趣与生活'],
+  ['tech', '技术背景'],
+  ['people', '重要的人'],
+  ['project', '项目记忆'],
 ]
 
 function RemindersPage() {
@@ -430,7 +432,7 @@ function MemoryPage() {
   const { updateSettings, loadMemories, addMemory, clearMemories, exportMemories } = useStore.getState()
   const [query, setQuery] = useState('')
   const [draft, setDraft] = useState('')
-  const [kind, setKind] = useState<MemoryView['kind']>('profile')
+  const [kind, setKind] = useState<MemoryView['category']>('basic')
   const [confirmClear, setConfirmClear] = useState(false)
 
   useEffect(() => {
@@ -450,7 +452,7 @@ function MemoryPage() {
 
   return (
     <>
-      <h3 className={styles.pageTitle}>记忆</h3>
+      <h3 className={styles.pageTitle}>关于我</h3>
       <Group hint="记忆只保存在本机 ~/.openharness/memory.db。每轮对话后会自动记下值得长期保留的信息，界面会提示“已记住”，可以撤销。密码、密钥、证件号等不会被记录。">
         <div className={styles.cardRow}>
           <span className={styles.rowLabel}>
@@ -468,8 +470,8 @@ function MemoryPage() {
             if (draft.trim()) void addMemory(draft.trim(), kind).then(() => setDraft(''))
           }}
         >
-          <select className={styles.inlineSelect} value={kind} onChange={(e) => setKind(e.target.value as MemoryView['kind'])}>
-            {KINDS.map(([value, label]) => (
+          <select className={styles.inlineSelect} value={kind} onChange={(e) => setKind(e.target.value as MemoryView['category'])}>
+            {CATEGORIES.filter(([value]) => value !== 'project').map(([value, label]) => (
               <option key={value} value={value}>
                 {label}
               </option>
@@ -496,8 +498,8 @@ function MemoryPage() {
         </button>
       </div>
       {memories.length === 0 && <p className={styles.groupHint}>{query ? '没有匹配的记忆' : '还没有记忆。和助手聊聊你的偏好，它会自动记下来。'}</p>}
-      {KINDS.map(([value, label]) => {
-        const items = memories.filter((m) => m.kind === value)
+      {CATEGORIES.map(([value, label]) => {
+        const items = memories.filter((m) => m.category === value)
         if (!items.length) return null
         if (value === 'project') {
           const projects = [...new Set(items.map((m) => m.project ?? ''))]
@@ -541,6 +543,7 @@ function MemoryRow({ memory }: { memory: MemoryView }) {
           <small>
             {memory.origin === 'auto' ? '自动记录' : memory.origin === 'model' ? '助手记录' : '手动添加'} · {new Date(memory.updatedAt).toLocaleDateString('zh-CN')}
             {memory.project ? ` · ${memory.project}` : ''}
+            {memory.expiresAt ? ` · 到 ${new Date(memory.expiresAt).toLocaleDateString('zh-CN')} 为止` : ''}
           </small>
         </button>
       )}

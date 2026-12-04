@@ -108,7 +108,7 @@ interface Actions {
   updateSettings(patch: Partial<AppSettingsView>): Promise<void>
   setNextSession(patch: Partial<State['nextSession']>): void
   loadMemories(query?: string): Promise<void>
-  addMemory(content: string, kind: MemoryView['kind']): Promise<void>
+  addMemory(content: string, category: MemoryView['category']): Promise<void>
   updateMemory(id: number, patch: { content?: string; kind?: MemoryView['kind']; pinned?: boolean }): Promise<void>
   deleteMemory(id: number, undo?: boolean): Promise<void>
   clearMemories(): Promise<void>
@@ -540,8 +540,8 @@ export const useStore = create<State & Actions>()(
         }
       },
 
-      async addMemory(content, kind) {
-        await rpc().call('memory/add', { content, kind })
+      async addMemory(content, category) {
+        await rpc().call('memory/add', { content, kind: category === 'project' ? 'project' : 'profile', category })
         await get().loadMemories()
       },
 

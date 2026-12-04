@@ -93,10 +93,15 @@ export type InteractionResponse =
   | { kind: 'location'; position: { latitude: number; longitude: number; accuracy?: number } | null; error?: string }
 
 export type ProfileName = 'engineering' | 'assistant'
+export type MemoryCategoryName = 'basic' | 'life' | 'tech' | 'people' | 'project'
 
 export interface MemoryView {
   id: number
   kind: 'profile' | 'fact' | 'project'
+  /** basic / life / tech / people / project, shared by both modes. */
+  category: MemoryCategoryName
+  /** Not recalled after this time (temporary plans). */
+  expiresAt: string | null
   content: string
   project: string | null
   origin: 'auto' | 'user' | 'model'

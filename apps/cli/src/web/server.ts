@@ -52,14 +52,15 @@ const providerId = z.string().min(1).max(100)
 const selection = z.object({ provider: providerId, model: z.string().min(1).max(200), thinking: z.boolean(), effort: z.enum(['low', 'medium', 'high', 'max']), fast: z.boolean().optional() })
 const protocol = z.enum(['anthropic', 'openai-chat', 'openai-responses', 'gemini'])
 const memoryKind = z.enum(['profile', 'fact', 'project'])
+const memoryCategory = z.enum(['basic', 'life', 'tech', 'people', 'project'])
 const httpURL = z.string().max(2048).regex(/^https?:\/\//i, '必须是 http(s) 地址')
 const paramSchemas: { [M in MethodName]: z.ZodType<Methods[M]['params']> } = {
   'server/info': z.object({}).strict() as z.ZodType<Record<string, never>>,
   'session/list': z.object({}).strict() as z.ZodType<Record<string, never>>,
   'session/create': z.object({ cwd: z.string().optional(), mode: mode.optional(), plan: z.boolean().optional(), model: selection.optional(), profile: z.enum(['engineering', 'assistant']).optional(), incognito: z.boolean().optional() }),
   'memory/list': z.object({ query: z.string().max(500).optional(), kind: memoryKind.optional() }),
-  'memory/add': z.object({ content: z.string().min(1).max(500), kind: memoryKind, project: z.string().max(4096).nullable().optional() }),
-  'memory/update': z.object({ id: z.number().int().positive(), content: z.string().min(1).max(500).optional(), kind: memoryKind.optional(), pinned: z.boolean().optional() }),
+  'memory/add': z.object({ content: z.string().min(1).max(500), kind: memoryKind, category: memoryCategory.optional(), project: z.string().max(4096).nullable().optional() }),
+  'memory/update': z.object({ id: z.number().int().positive(), content: z.string().min(1).max(500).optional(), kind: memoryKind.optional(), category: memoryCategory.optional(), expiresAt: z.string().max(40).nullable().optional(), pinned: z.boolean().optional() }),
   'memory/delete': z.object({ id: z.number().int().positive(), undo: z.boolean().optional() }),
   'memory/clear': z.object({}).strict() as z.ZodType<Record<string, never>>,
   'memory/export': z.object({}).strict() as z.ZodType<Record<string, never>>,
@@ -232,7 +233,7 @@ export async function startWebServer(options: WebServerOptions): Promise<WebServ
       }
       case 'memory/add': {
         const q = params as Methods['memory/add']['params']
-        return hub.addMemory(q.content, q.kind, q.project)
+        return hub.addMemory(q.content, q.kind, q.project, q.category)
       }
       case 'memory/update': {
         const { id, ...patch } = params as Methods['memory/update']['params']

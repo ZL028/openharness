@@ -39,8 +39,8 @@ export interface Methods {
   /** Read-only history of any session from its log (older main-conversation segments, archived chats). */
   'session/history': { params: { sessionId: string }; result: SessionHistoryView }
   'memory/list': { params: { query?: string; kind?: MemoryView['kind'] }; result: MemoryView[] }
-  'memory/add': { params: { content: string; kind: MemoryView['kind']; project?: string | null }; result: MemoryView | null }
-  'memory/update': { params: { id: number; content?: string; kind?: MemoryView['kind']; pinned?: boolean }; result: MemoryView | null }
+  'memory/add': { params: { content: string; kind: MemoryView['kind']; category?: MemoryView['category']; project?: string | null }; result: MemoryView | null }
+  'memory/update': { params: { id: number; content?: string; kind?: MemoryView['kind']; category?: MemoryView['category']; expiresAt?: string | null; pinned?: boolean }; result: MemoryView | null }
   /** With undo, automatic extraction will not add the same memory again. */
   'memory/delete': { params: { id: number; undo?: boolean }; result: { deleted: boolean } }
   'memory/clear': { params: Record<string, never>; result: { cleared: boolean } }

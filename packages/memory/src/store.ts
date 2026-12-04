@@ -6,11 +6,21 @@ import { looksSensitive } from './sensitive.ts'
 
 export type MemoryKind = 'profile' | 'fact' | 'project'
 export type MemoryOrigin = 'auto' | 'user' | 'model'
+/** basic: who the user is; life: interests and habits; tech: technical background; people: people in their life; project: one workspace. */
+export type MemoryCategory = 'basic' | 'life' | 'tech' | 'people' | 'project'
+export const MEMORY_CATEGORIES: MemoryCategory[] = ['basic', 'life', 'tech', 'people', 'project']
+
+export function defaultCategory(kind: MemoryKind): MemoryCategory {
+  return kind === 'project' ? 'project' : kind === 'profile' ? 'basic' : 'life'
+}
 
 export interface Memory {
   id: number
   kind: MemoryKind
+  category: MemoryCategory
   content: string
+  /** After this time the memory is no longer recalled (temporary plans, upcoming trips). */
+  expiresAt: string | null
   /** Workspace path for project memories. */
   project: string | null
   origin: MemoryOrigin
@@ -29,6 +39,8 @@ export interface SessionHit {
 interface MemoryRow {
   id: number
   kind: MemoryKind
+  category: MemoryCategory | null
+  expires_at: string | null
   content: string
   project: string | null
   origin: MemoryOrigin
@@ -82,7 +94,9 @@ function toMemory(row: MemoryRow): Memory {
   return {
     id: row.id,
     kind: row.kind,
+    category: row.category ?? defaultCategory(row.kind),
     content: row.content,
+    expiresAt: row.expires_at,
     project: row.project,
     origin: row.origin,
     pinned: row.pinned === 1,
@@ -121,6 +135,64 @@ export class MemoryStore {
     this.#db = new DatabaseSync(path)
     this.#db.exec('PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 3000;')
     this.#db.exec(SCHEMA)
+    // Columns added after the first release.
+    const columns = new Set((this.#db.prepare('PRAGMA table_info(memories)').all() as Array<{ name: string }>).map((c) => c.name))
+    if (!columns.has('category')) this.#db.exec('ALTER TABLE memories ADD COLUMN category TEXT')
+    if (!columns.has('expires_at')) this.#db.exec('ALTER TABLE memories ADD COLUMN expires_at TEXT')
+    if (!columns.has('embedding')) this.#db.exec('ALTER TABLE memories ADD COLUMN embedding BLOB')
+  }
+
+  #vectors: Map<number, Float32Array> | null = null
+
+  /** Memories that still need an embedding (computed in the background by an Embedder). */
+  pendingEmbeddings(limit = 64): Array<{ id: number; content: string }> {
+    return this.#db.prepare('SELECT id, content FROM memories WHERE embedding IS NULL LIMIT ?').all(limit) as Array<{ id: number; content: string }>
+  }
+
+  setEmbedding(id: number, vector: Float32Array): void {
+    this.#db.prepare('UPDATE memories SET embedding = ? WHERE id = ?').run(new Uint8Array(vector.buffer, vector.byteOffset, vector.byteLength), id)
+    this.#vectors = null
+  }
+
+  #allVectors(): Map<number, Float32Array> {
+    if (this.#vectors) return this.#vectors
+    const rows = this.#db.prepare('SELECT id, embedding FROM memories WHERE embedding IS NOT NULL').all() as Array<{ id: number; embedding: Uint8Array }>
+    this.#vectors = new Map(rows.map((r) => [r.id, new Float32Array(new Uint8Array(r.embedding).buffer)]))
+    return this.#vectors
+  }
+
+  /**
+   * Hybrid recall: keyword (trigram FTS) and meaning (cosine over stored embeddings) rankings merged
+   * with reciprocal rank fusion, plus small boosts for pinned memories and the categories that matter
+   * in the current mode. Expired memories and other projects' memories are left out.
+   */
+  recall(query: string, options: { vector?: Float32Array | null; limit?: number; project?: string | null; prefer?: MemoryCategory[] } = {}): Memory[] {
+    const limit = options.limit ?? 6
+    const scores = new Map<number, number>()
+    const bump = (id: number, rank: number) => scores.set(id, (scores.get(id) ?? 0) + 1 / (10 + rank))
+    this.search(query, { limit: limit * 3, ...(options.project !== undefined ? { project: options.project } : {}) }).forEach((m, i) => bump(m.id, i))
+    if (options.vector) {
+      const q = options.vector
+      ;[...this.#allVectors()]
+        .map(([id, v]) => [id, v.reduce((s, x, i) => s + x * q[i]!, 0)] as const)
+        .filter(([, sim]) => sim > 0.4)
+        .toSorted((a, b) => b[1] - a[1])
+        .slice(0, limit * 3)
+        .forEach(([id], i) => bump(id, i))
+    }
+    const t = now()
+    return [...scores.keys()]
+      .map((id) => this.get(id))
+      .filter((m): m is Memory => !!m && (!m.expiresAt || m.expiresAt > t) && (m.category !== 'project' || options.project === undefined || m.project === options.project))
+      .map((m) => ({ m, score: scores.get(m.id)! + (m.pinned ? 0.05 : 0) + (options.prefer?.includes(m.category) ? 0.03 : 0) }))
+      .toSorted((a, b) => b.score - a.score)
+      .slice(0, limit)
+      .map((x) => x.m)
+  }
+
+  /** How much is known about the user outside projects (for getting to know them). */
+  profileSize(): number {
+    return (this.#db.prepare("SELECT COUNT(*) AS n FROM memories WHERE coalesce(category, '') != 'project' AND kind != 'project'").get() as { n: number }).n
   }
 
   close(): void {
@@ -128,7 +200,7 @@ export class MemoryStore {
   }
 
   /** Adds a memory unless it is sensitive, previously undone, or a duplicate. Returns it, or null. */
-  add(input: { content: string; kind?: MemoryKind; project?: string | null; origin: MemoryOrigin; sourceSession?: string | null; pinned?: boolean }): Memory | null {
+  add(input: { content: string; kind?: MemoryKind; category?: MemoryCategory; expiresAt?: string | null; project?: string | null; origin: MemoryOrigin; sourceSession?: string | null; pinned?: boolean }): Memory | null {
     const content = input.content.replace(/\s+/g, ' ').trim()
     if (!content || content.length > 500 || looksSensitive(content)) return null
     if (input.origin === 'auto' && this.#db.prepare('SELECT 1 FROM rejected WHERE hash = ?').get(fingerprint(content))) return null
@@ -136,8 +208,8 @@ export class MemoryStore {
     if (duplicate) return this.get(duplicate.id)
     const t = now()
     const result = this.#db
-      .prepare('INSERT INTO memories (kind, content, project, origin, pinned, source_session, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
-      .run(input.kind ?? 'fact', content, input.project ?? null, input.origin, input.pinned ? 1 : 0, input.sourceSession ?? null, t, t)
+      .prepare('INSERT INTO memories (kind, category, expires_at, content, project, origin, pinned, source_session, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+      .run(input.kind ?? 'fact', input.category ?? defaultCategory(input.kind ?? 'fact'), input.expiresAt ?? null, content, input.project ?? null, input.origin, input.pinned ? 1 : 0, input.sourceSession ?? null, t, t)
     return this.get(Number(result.lastInsertRowid))
   }
 
@@ -150,14 +222,18 @@ export class MemoryStore {
     return row ? toMemory(row) : null
   }
 
-  update(id: number, patch: { content?: string; kind?: MemoryKind; pinned?: boolean }): Memory | null {
+  update(id: number, patch: { content?: string; kind?: MemoryKind; category?: MemoryCategory; expiresAt?: string | null; pinned?: boolean }): Memory | null {
     const current = this.get(id)
     if (!current) return null
     const content = patch.content?.replace(/\s+/g, ' ').trim() ?? current.content
     if (!content || looksSensitive(content)) return current
     this.#db
-      .prepare('UPDATE memories SET content = ?, kind = ?, pinned = ?, updated_at = ? WHERE id = ?')
-      .run(content, patch.kind ?? current.kind, (patch.pinned ?? current.pinned) ? 1 : 0, now(), id)
+      .prepare('UPDATE memories SET content = ?, kind = ?, category = ?, expires_at = ?, pinned = ?, updated_at = ? WHERE id = ?')
+      .run(content, patch.kind ?? current.kind, patch.category ?? current.category, patch.expiresAt === undefined ? current.expiresAt : patch.expiresAt, (patch.pinned ?? current.pinned) ? 1 : 0, now(), id)
+    if (content !== current.content) {
+      this.#db.prepare('UPDATE memories SET embedding = NULL WHERE id = ?').run(id)
+      this.#vectors = null
+    }
     return this.get(id)
   }
 
@@ -167,11 +243,13 @@ export class MemoryStore {
     if (!current) return false
     if (reject) this.#db.prepare('INSERT OR IGNORE INTO rejected (hash) VALUES (?)').run(fingerprint(current.content))
     this.#db.prepare('DELETE FROM memories WHERE id = ?').run(id)
+    this.#vectors = null
     return true
   }
 
   clear(): void {
     this.#db.exec('DELETE FROM memories; DELETE FROM rejected;')
+    this.#vectors = null
   }
 
   list(options: { query?: string; kind?: MemoryKind; limit?: number } = {}): Memory[] {
@@ -215,11 +293,11 @@ export class MemoryStore {
     const rows = this.#db
       .prepare(
         `SELECT * FROM memories
-         WHERE kind != 'project' OR project = ?
-         ORDER BY pinned DESC, (kind = 'profile') DESC, (kind = 'project') DESC, updated_at DESC
+         WHERE (kind != 'project' OR project = ?) AND (expires_at IS NULL OR expires_at > ?)
+         ORDER BY pinned DESC, (coalesce(category, '') = 'basic' OR kind = 'profile') DESC, (kind = 'project') DESC, updated_at DESC
          LIMIT ?`,
       )
-      .all(options.project ?? '', limit) as unknown as MemoryRow[]
+      .all(options.project ?? '', now(), limit) as unknown as MemoryRow[]
     return rows.map(toMemory)
   }
 

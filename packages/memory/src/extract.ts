@@ -1,21 +1,25 @@
 import type { ModelProvider } from '@openharness/llm'
-import type { Memory, MemoryKind, MemoryStore } from './store.ts'
+import type { Memory, MemoryCategory, MemoryKind, MemoryStore } from './store.ts'
 
 const EXTRACT_PROMPT = `You maintain the long-term memory of a personal assistant. From the latest exchange, decide what is worth remembering across future conversations, and update a one-paragraph summary of this conversation.
 
-Remember only durable, reusable information about the user or their projects:
-- profile: who the user is and stable preferences (home city, travel and lodging preferences, diet, how they like answers, loyalty memberships, which bank issues their cards)
-- fact: other lasting facts (deadlines, appointments, plans, important decisions and their outcome)
-- project: conventions of the current workspace (tools, commands, rules, decisions)
+Remember only durable, reusable information about the user or their projects, in one of these categories:
+- basic: who the user is (job and role, employer type, home city, usual places such as home or office, languages)
+- life: interests and habits (hobbies, diet, travel and lodging preferences, memberships, routines, how they like answers)
+- tech: technical background (languages, stack, tools, editor, coding conventions they prefer anywhere)
+- people: people in their life (family members, colleagues: how the user refers to them and the relationship; no contact details)
+- project: conventions of the current workspace only (tools, commands, rules, decisions)
+For something only true for a while (a trip next week, a deadline), add "until": the last date it applies (YYYY-MM-DD).
+If it updates an existing memory (the user changed jobs, moved, changed a preference), put that memory's id in "replaces" instead of adding a contradiction.
 Do NOT remember: one-off task details, things only true for this moment, anything already in the existing memories, the user's current position or coordinates (a home city is fine), and never secrets (passwords, keys, tokens, ID / passport / card numbers, verification codes).
 If the user corrects or revokes something in the existing memories, list its id in "forget".
 Write memories as short standalone sentences in the user's language.
 
 Reply with JSON only:
-{"save":[{"content":"...","kind":"profile|fact|project"}],"forget":[ids],"summary":"..."}`
+{"save":[{"content":"...","category":"basic|life|tech|people|project","until":"YYYY-MM-DD (optional)","replaces":id (optional)}],"forget":[ids],"summary":"..."}`
 
 export interface Extraction {
-  save: Array<{ content: string; kind: MemoryKind }>
+  save: Array<{ content: string; kind: MemoryKind; category: MemoryCategory; until?: string; replaces?: number }>
   forget: number[]
   summary: string
 }
@@ -24,10 +28,20 @@ function parse(text: string): Extraction | null {
   const json = /\{[\s\S]*\}/.exec(text.replace(/```(?:json)?/g, ''))?.[0]
   if (!json) return null
   try {
-    const value = JSON.parse(json) as Partial<Extraction>
-    const kinds = new Set<MemoryKind>(['profile', 'fact', 'project'])
+    const value = JSON.parse(json) as { save?: Array<Record<string, unknown>>; forget?: unknown[]; summary?: unknown }
+    const categories = new Set<string>(['basic', 'life', 'tech', 'people', 'project'])
+    const legacy: Record<string, MemoryCategory> = { profile: 'basic', fact: 'life', project: 'project' }
+    const save: Extraction['save'] = []
+    for (const s of value.save ?? []) {
+      if (!s || typeof s.content !== 'string') continue
+      const category = (categories.has(String(s.category)) ? s.category : legacy[String(s.kind)]) as MemoryCategory | undefined
+      if (!category) continue
+      const until = typeof s.until === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s.until) ? s.until : undefined
+      const kind: MemoryKind = category === 'project' ? 'project' : until ? 'fact' : 'profile'
+      save.push({ content: s.content, kind, category, ...(until ? { until } : {}), ...(Number.isInteger(s.replaces) ? { replaces: s.replaces as number } : {}) })
+    }
     return {
-      save: (value.save ?? []).filter((s) => s && typeof s.content === 'string' && kinds.has(s.kind)).slice(0, 8),
+      save: save.slice(0, 8),
       forget: (value.forget ?? []).filter((id): id is number => Number.isInteger(id)),
       summary: typeof value.summary === 'string' ? value.summary.slice(0, 1200) : '',
     }
@@ -49,7 +63,7 @@ export async function extractMemories(input: {
   previousSummary: string | null
   signal?: AbortSignal
 }): Promise<Extraction | null> {
-  const existing = input.existing.map((m) => `#${m.id} [${m.kind}] ${m.content}`).join('\n') || '(none)'
+  const existing = input.existing.map((m) => `#${m.id} [${m.category}] ${m.content}`).join('\n') || '(none)'
   const body = [
     `Existing memories:\n${existing}`,
     `Conversation summary so far:\n${input.previousSummary ?? '(none)'}`,
@@ -76,7 +90,17 @@ export function applyExtraction(store: MemoryStore, extraction: Extraction, cont
   const added: Memory[] = []
   for (const item of extraction.save) {
     if (store.exists(item.content)) continue
-    const memory = store.add({ content: item.content, kind: item.kind, project: item.kind === 'project' ? context.project : null, origin: 'auto', sourceSession: context.sessionId })
+    // An update replaces the old memory instead of leaving two contradicting ones.
+    if (item.replaces !== undefined && store.get(item.replaces)) store.delete(item.replaces)
+    const memory = store.add({
+      content: item.content,
+      kind: item.kind,
+      category: item.category,
+      ...(item.until ? { expiresAt: `${item.until}T23:59:59.999Z` } : {}),
+      project: item.category === 'project' ? context.project : null,
+      origin: 'auto',
+      sourceSession: context.sessionId,
+    })
     if (memory) added.push(memory)
   }
   return added
@@ -87,18 +111,27 @@ export function applyExtraction(store: MemoryStore, extraction: Extraction, cont
  * so the cached prefix is unchanged): the briefing on the first turn, then only memories
  * relevant to the new message that have not been shown yet.
  */
-export function recallNote(store: MemoryStore, input: { text: string; project: string | null; first: boolean; shown: Set<number> }): string | undefined {
+export function recallNote(
+  store: MemoryStore,
+  input: { text: string; project: string | null; first: boolean; shown: Set<number>; vector?: Float32Array | null; prefer?: MemoryCategory[]; getToKnow?: boolean },
+): string | undefined {
   const picked = input.first ? store.briefing({ project: input.project }) : []
-  for (const m of store.search(input.text, { limit: 6, project: input.project })) if (!picked.some((p) => p.id === m.id)) picked.push(m)
+  for (const m of store.recall(input.text, { limit: 6, project: input.project, vector: input.vector ?? null, ...(input.prefer ? { prefer: input.prefer } : {}) }))
+    if (!picked.some((p) => p.id === m.id)) picked.push(m)
   const fresh = picked.filter((m) => !input.shown.has(m.id))
   const related = input.first ? [] : store.searchSummaries(input.text, 2)
-  if (!fresh.length && !related.length) return undefined
+  // A personal assistant that knows almost nothing about the user should get to know them, lightly.
+  const getToKnow = input.first && input.getToKnow && store.profileSize() < 3
+  if (!fresh.length && !related.length && !getToKnow) return undefined
   for (const m of fresh) input.shown.add(m.id)
   store.touch(fresh.map((m) => m.id))
   const lines = [
     input.first ? 'Long-term memory about the user (from earlier conversations; use it, but the current message wins if they conflict):' : 'Possibly relevant long-term memory:',
-    ...fresh.map((m) => `- #${m.id} [${m.kind}] ${m.content}`),
+    ...fresh.map((m) => `- #${m.id} [${m.category}] ${m.content}`),
     ...related.map((s) => `- earlier conversation ${s.sessionId}: ${s.summary}`),
+    ...(getToKnow
+      ? ['You still know little about the user. Help with what they asked first; then, only if it fits naturally, ask one light question about their work, city or interests (never a questionnaire), and remember the answer.']
+      : []),
   ]
   return lines.join('\n')
 }

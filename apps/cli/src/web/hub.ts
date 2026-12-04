@@ -27,7 +27,7 @@ import type {
 } from '@openharness/protocol'
 import { harnessHome, type RunConfig } from '../config.ts'
 import type { ModelRegistry } from '../models.ts'
-import { applyExtraction, extractMemories } from '@openharness/memory'
+import { applyExtraction, embedPending, extractMemories } from '@openharness/memory'
 import { createRuntime, memoryStore, modelRegistry, sessionStore, type Runtime } from '../runtime.ts'
 import { readSettings } from '../settings.ts'
 import { snapshotEvents, toWire } from './wire.ts'
@@ -389,6 +389,7 @@ export class SessionHub {
       if (!extraction) return
       const added = applyExtraction(memory, extraction, { sessionId, project })
       if (added.length) this.#broadcast('memory/saved', { sessionId, memories: added })
+      void embedPending(memory, join(harnessHome(), 'models'))
     } catch {
       // best-effort: no key for the side call, network error, unparseable reply
     }
@@ -398,12 +399,18 @@ export class SessionHub {
     return memoryStore().list({ ...(query ? { query } : {}), ...(kind ? { kind } : {}) })
   }
 
-  addMemory(content: string, kind: MemoryView['kind'], project?: string | null): MemoryView | null {
-    return memoryStore().add({ content, kind, project: kind === 'project' ? (project ?? null) : null, origin: 'user' })
+  addMemory(content: string, kind: MemoryView['kind'], project?: string | null, category?: MemoryView['category']): MemoryView | null {
+    const store = memoryStore()
+    const added = store.add({ content, kind, ...(category ? { category } : {}), project: kind === 'project' || category === 'project' ? (project ?? null) : null, origin: 'user' })
+    void embedPending(store, join(harnessHome(), 'models'))
+    return added
   }
 
-  updateMemory(id: number, patch: { content?: string; kind?: MemoryView['kind']; pinned?: boolean }): MemoryView | null {
-    return memoryStore().update(id, patch)
+  updateMemory(id: number, patch: { content?: string; kind?: MemoryView['kind']; category?: MemoryView['category']; expiresAt?: string | null; pinned?: boolean }): MemoryView | null {
+    const store = memoryStore()
+    const updated = store.update(id, patch)
+    void embedPending(store, join(harnessHome(), 'models'))
+    return updated
   }
 
   deleteMemory(id: number, undo = false): { deleted: boolean } {

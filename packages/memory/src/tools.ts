@@ -15,11 +15,22 @@ export function memoryTools(store: MemoryStore, options: { project: string | nul
       schema: z.object({
         content: z.string().min(2).max(300).describe('One self-contained sentence, e.g. "Prefers hotels with breakfast included"'),
         kind: z.enum(['profile', 'fact', 'project']).optional().describe('profile: about the user; fact: other durable facts; project: conventions of the current workspace'),
+        category: z.enum(['basic', 'life', 'tech', 'people', 'project']).optional().describe('basic: job, city, places; life: interests, habits, diet, travel; tech: languages, stack, tools, coding style; people: people in their life; project: this workspace'),
+        until: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().describe('For temporary facts (a trip next week): the date after which it no longer applies'),
       }),
       label: (input) => input.content,
       async execute(input, context) {
         if (!options.enabled()) return { content: 'Long-term memory is turned off for this session; nothing was saved.', isError: true }
-        const memory = store.add({ content: input.content, kind: input.kind ?? 'fact', project: input.kind === 'project' ? options.project : null, origin: 'model', sourceSession: context.sessionId })
+        const kind = input.category === 'project' ? 'project' : (input.kind ?? (input.category ? 'profile' : 'fact'))
+        const memory = store.add({
+          content: input.content,
+          kind,
+          ...(input.category ? { category: input.category } : {}),
+          ...(input.until ? { expiresAt: `${input.until}T23:59:59.999Z` } : {}),
+          project: kind === 'project' ? options.project : null,
+          origin: 'model',
+          sourceSession: context.sessionId,
+        })
         return memory ? { content: `Saved memory #${memory.id}.` } : { content: 'Not saved: empty, too long, or looks like sensitive data.', isError: true }
       },
     }),
@@ -34,7 +45,7 @@ export function memoryTools(store: MemoryStore, options: { project: string | nul
         const sessions = store.searchSummaries(input.query, 5)
         if (!memories.length && !sessions.length) return { content: 'No matching memories.' }
         const lines = [
-          ...memories.map((m) => `#${m.id} [${m.kind}] ${m.content}`),
+          ...memories.map((m) => `#${m.id} [${m.category}] ${m.content}`),
           ...sessions.map((s) => `session ${s.sessionId}: ${s.summary}`),
         ]
         store.touch(memories.map((m) => m.id))

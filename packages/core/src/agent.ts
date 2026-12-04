@@ -65,7 +65,7 @@ export interface AgentOptions {
    * Context recalled for a new user message (e.g. long-term memory). It is appended to the
    * history as a system note after the message, never folded into the system prompt.
    */
-  recall?: (input: { text: string; first: boolean }) => string | undefined
+  recall?: (input: { text: string; first: boolean }) => string | undefined | Promise<string | undefined>
   /** Called after approval, right before a tool writes files (checkpoints). */
   beforeWrite?: (paths: string[], turn: number) => void
 }
@@ -169,10 +169,10 @@ export class Agent {
     this.#emit({ type: 'plan_mode', active })
   }
 
-  #recall(content: UserBlock[], first: boolean): string | undefined {
+  async #recall(content: UserBlock[], first: boolean): Promise<string | undefined> {
     const text = content.flatMap((b) => (b.type === 'text' ? [b.text] : [])).join('\n')
     try {
-      return this.#options.recall?.({ text, first })
+      return await this.#options.recall?.({ text, first })
     } catch {
       // Memory is best-effort: a failing store must never block a turn.
       return undefined
@@ -261,7 +261,7 @@ export class Agent {
     this.#currentTurn = turn
     this.session.append({ type: 'turn_start', turn })
     this.session.append({ type: 'user_message', content, source: 'user' })
-    const recalled = this.#recall(content, turn === 1)
+    const recalled = await this.#recall(content, turn === 1)
     if (recalled) this.session.append({ type: 'user_message', content: [{ type: 'text', text: recalled }], source: 'system' })
     this.#emit({ type: 'turn_start', turn })
 

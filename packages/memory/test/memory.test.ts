@@ -68,3 +68,29 @@ describe('extraction and recall', () => {
     expect(recallNote(store, { text: '帮我订酒店会员价', project: null, first: false, shown })).toContain('华住会')
   })
 })
+
+describe('memory categories, expiry and hybrid recall', () => {
+  it('stores categories, hides expired memories, replaces updated ones and blends vector matches', async () => {
+    const store = new MemoryStore(':memory:')
+    const job = store.add({ content: '我是一名 Java 后端工程师', kind: 'profile', category: 'tech', origin: 'user' })!
+    expect(job.category).toBe('tech')
+    const old = store.add({ content: '常住成都', kind: 'profile', category: 'basic', origin: 'user' })!
+    store.add({ content: '下周去上海出差', kind: 'fact', category: 'life', expiresAt: '2000-01-01T00:00:00.000Z', origin: 'user' })
+    expect(store.recall('上海出差').map((m) => m.content)).toEqual([])
+
+    applyExtraction(store, { save: [{ content: '现在常住杭州', kind: 'profile', category: 'basic', replaces: old.id }], forget: [], summary: '' }, { sessionId: 's', project: null })
+    expect(store.get(old.id)).toBeNull()
+    expect(store.list().map((m) => m.content)).toContain('现在常住杭州')
+
+    // Fake 3-d embeddings: "职业" is close to the job memory although no words overlap.
+    const vec = (...v: number[]) => new Float32Array(v)
+    for (const m of store.pendingEmbeddings()) store.setEmbedding(m.id, m.content.includes('工程师') ? vec(1, 0, 0) : vec(0, 1, 0))
+    expect(store.pendingEmbeddings()).toEqual([])
+    expect(store.recall('我的职业是什么', { vector: vec(0.9, 0.1, 0) })[0]?.content).toBe('我是一名 Java 后端工程师')
+    expect(store.recall('我的职业是什么').length).toBe(0)
+
+    const fresh = new MemoryStore(':memory:')
+    expect(recallNote(fresh, { text: '你好', project: null, first: true, shown: new Set(), getToKnow: true })).toContain('know little about the user')
+    expect(recallNote(fresh, { text: '你好', project: null, first: true, shown: new Set() })).toBeUndefined()
+  })
+})

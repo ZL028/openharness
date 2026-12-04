@@ -23,7 +23,7 @@ import { harnessHome, type RunConfig } from './config.ts'
 import { ModelRegistry, type ModelSelection } from './models.ts'
 import { readSettings } from './settings.ts'
 import { lifeTools, locationTools, type Notify, safetyTools, ScheduleStore, scheduleTools, SkillLibrary, skillTools, webTools } from '@openharness/assistant'
-import { memoryTools, MemoryStore, recallNote } from '@openharness/memory'
+import { embedPending, embedQuery, memoryTools, MemoryStore, recallNote } from '@openharness/memory'
 
 export interface RuntimeOptions {
   config: RunConfig
@@ -205,8 +205,22 @@ export async function createRuntime(options: RuntimeOptions): Promise<Runtime> {
     spillDir: join(harnessHome(), 'spill', session.id),
     beforeWrite: (paths, turn) => checkpoints.snapshot(turn, paths),
     compaction: { autoThresholdTokens: compactAt(selection) },
-    recall: ({ text, first }: { text: string; first: boolean }) => {
-      const recalled = memory && readSettings().memoryEnabled ? recallNote(memory, { text, project, first, shown: shownMemories }) : undefined
+    recall: async ({ text, first }: { text: string; first: boolean }) => {
+      let recalled: string | undefined
+      if (memory && readSettings().memoryEnabled) {
+        const models = join(harnessHome(), 'models')
+        void embedPending(memory, models)
+        recalled = recallNote(memory, {
+          text,
+          project,
+          first,
+          shown: shownMemories,
+          vector: await embedQuery(text, models),
+          // Both modes share one memory; each leans on the categories that matter to it.
+          prefer: profile === 'assistant' ? ['basic', 'life', 'people'] : ['basic', 'tech', 'project'],
+          getToKnow: session.meta.thread === 'main',
+        })
+      }
       return [nowNote(), recalled].filter(Boolean).join('\n\n')
     },
     ...(options.interaction ? { interaction: options.interaction } : {}),
