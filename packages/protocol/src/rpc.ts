@@ -12,6 +12,7 @@ import type {
   ModelInfoView,
   ProfileName,
   SessionHitView,
+  SessionHistoryView,
   ModelSelectionView,
   ProtocolName,
   ProviderView,
@@ -30,6 +31,13 @@ export interface Methods {
   'server/info': { params: Record<string, never>; result: ServerInfo }
   'session/list': { params: Record<string, never>; result: SessionSummaryView[] }
   'session/create': { params: { cwd?: string; mode?: PermissionModeName; plan?: boolean; model?: ModelSelectionView; profile?: ProfileName; incognito?: boolean }; result: SessionOpened }
+  /** The assistant's single main conversation: the current segment (created on first use) and all segments. */
+  'assistant/main': { params: Record<string, never>; result: SessionOpened }
+  'assistant/segments': { params: Record<string, never>; result: SessionSummaryView[] }
+  /** Continue the main conversation in a fresh context now (also done automatically when it is full). */
+  'assistant/roll': { params: { sessionId: string }; result: SessionOpened }
+  /** Read-only history of any session from its log (older main-conversation segments, archived chats). */
+  'session/history': { params: { sessionId: string }; result: SessionHistoryView }
   'memory/list': { params: { query?: string; kind?: MemoryView['kind'] }; result: MemoryView[] }
   'memory/add': { params: { content: string; kind: MemoryView['kind']; project?: string | null }; result: MemoryView | null }
   'memory/update': { params: { id: number; content?: string; kind?: MemoryView['kind']; pinned?: boolean }; result: MemoryView | null }
@@ -101,6 +109,8 @@ export interface Notifications {
   'memory/saved': { sessionId: string; memories: MemoryView[] }
   /** A notification for the user (notify_user, reminders, scheduled tasks starting). */
   'app/notify': { title: string; body: string; sessionId?: string }
+  /** The main conversation continued in a fresh segment. */
+  'assistant/rolled': { from: string; to: string }
 }
 
 export type MethodName = keyof Methods

@@ -28,7 +28,17 @@ export interface SessionSummary {
   title: string
   pinned: boolean
   profile: 'engineering' | 'assistant'
+  /** Segment of the assistant's main conversation (hidden from session lists). */
+  thread?: 'main'
+  previous?: string
+  incognito?: boolean
 }
+
+const summaryExtras = (meta: SessionEventOf<'session_meta'>) => ({
+  ...(meta.thread ? { thread: meta.thread } : {}),
+  ...(meta.previous ? { previous: meta.previous } : {}),
+  ...(meta.incognito ? { incognito: true } : {}),
+})
 
 const ACTIVITY = new Set<SessionEvent['type']>(['user_message', 'assistant_message', 'tool_result', 'turn_end'])
 
@@ -53,7 +63,7 @@ export class Session {
     this.#store = store
   }
 
-  static create(options: { cwd: string; store?: SessionStore; id?: string; parent?: { sessionId: string; callId: string }; profile?: 'engineering' | 'assistant'; incognito?: boolean }): Session {
+  static create(options: { cwd: string; store?: SessionStore; id?: string; parent?: { sessionId: string; callId: string }; profile?: 'engineering' | 'assistant'; incognito?: boolean; thread?: 'main'; previous?: string }): Session {
     const id = options.id ?? newSessionId()
     const session = new Session(id, [], options.store)
     session.append({
@@ -65,6 +75,8 @@ export class Session {
       ...(options.parent ? { parent: options.parent } : {}),
       ...(options.profile === 'assistant' ? { profile: 'assistant' as const } : {}),
       ...(options.incognito ? { incognito: true } : {}),
+      ...(options.thread ? { thread: options.thread } : {}),
+      ...(options.previous ? { previous: options.previous } : {}),
     })
     return session
   }
@@ -160,6 +172,7 @@ export class JsonlSessionStore implements SessionStore {
           title: sessionTitle(events),
           pinned: sessionPinned(events),
           profile: meta.profile ?? 'engineering',
+          ...summaryExtras(meta),
         })
       } catch {
         // skip unreadable sessions
@@ -205,7 +218,7 @@ export class MemorySessionStore implements SessionStore {
   list(): SessionSummary[] {
     return [...this.sessions.entries()].map(([id, events]) => {
       const meta = events[0] as SessionEventOf<'session_meta'>
-      return { id, cwd: meta.cwd, createdAt: meta.createdAt, updatedAt: sessionUpdatedAt(events, meta.createdAt), title: sessionTitle(events), pinned: sessionPinned(events), profile: meta.profile ?? 'engineering' }
+      return { id, cwd: meta.cwd, createdAt: meta.createdAt, updatedAt: sessionUpdatedAt(events, meta.createdAt), title: sessionTitle(events), pinned: sessionPinned(events), profile: meta.profile ?? 'engineering', ...summaryExtras(meta) }
     })
   }
 }

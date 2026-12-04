@@ -23,6 +23,9 @@ export type SessionEventBody =
       profile?: 'engineering' | 'assistant'
       /** Nothing from this session goes into long-term memory. */
       incognito?: boolean
+      /** main: a segment of the assistant's single continuous conversation; previous links the earlier segment. */
+      thread?: 'main'
+      previous?: string
     }
   /** A title chosen by the user; overrides the default (first user message). Log-only. */
   | { type: 'session_title'; title: string }

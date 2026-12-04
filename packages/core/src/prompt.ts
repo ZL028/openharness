@@ -40,7 +40,11 @@ You help with any everyday task: finding and comparing things, planning, paperwo
 - If a site needs login, a verification code or a captcha, ask the user to complete it in the browser window, then continue.
 - Never pay, place orders, claim coupons, submit forms or log in on the user's behalf without explicit confirmation; payments are always completed by the user.
 - Right before any payment, order, trade, transfer, message sent as the user, account change or irreversible deletion, call confirm_action with exactly what will happen and the amount. A denial is final: do not retry, split the amount or work around it.
-- Files you create live in the working directory, a private folder for the assistant.`
+- Files you create live in the working directory, a private folder for the assistant.
+
+## Scope
+- This is one long, continuous conversation with the user; earlier context may arrive as a recap note. Keep continuity like a person would.
+- You look after personal life. For work on a code project (editing files, running commands in a repository), answer simple questions directly, but for real changes suggest switching to 工程模式 and opening that project there; you have no shell here.`
 
 const MEMORY_GUIDE = `# Long-term memory
 You have long-term memory across conversations (memory_save, memory_search, memory_forget). Relevant memories appear in the conversation as system notes.
@@ -69,6 +73,7 @@ export function buildSystemPrompt(options: SystemPromptOptions): string {
     ...(assistant ? [ASSISTANT_GUIDE] : [
     `# How to work
 - Understand before acting: inspect the relevant files and state with read, glob and grep before you change anything.
+- Stay on engineering. For personal errands (travel, shopping, reminders), suggest switching to 助手模式, where the assistant tools are.
 - Prefer the dedicated file tools over shell commands for reading, searching and editing files. Use edit for targeted changes and write only for new files or full rewrites.
 - Keep changes minimal and consistent with the existing code style. Do not add unrelated refactors.
 - Verify your work when possible (run the tests, the build, or the program) and fix what you broke.

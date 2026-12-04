@@ -78,6 +78,10 @@ const paramSchemas: { [M in MethodName]: z.ZodType<Methods[M]['params']> } = {
     model: z.string().min(1).max(200),
     capabilities: z.object({ efforts: z.array(z.enum(['low', 'medium', 'high', 'max'])).max(4).optional(), canDisable: z.boolean().optional(), fast: z.boolean().optional() }).strict().nullable(),
   }),
+  'assistant/main': z.object({}).strict() as z.ZodType<Record<string, never>>,
+  'assistant/segments': z.object({}).strict() as z.ZodType<Record<string, never>>,
+  'assistant/roll': z.object({ sessionId: z.string().min(1) }),
+  'session/history': z.object({ sessionId: z.string().min(1) }),
   'connectors/list': z.object({}).strict() as z.ZodType<Record<string, never>>,
   'connectors/install': z.object({ name: z.string().regex(/^[a-z0-9][a-z0-9_-]{0,39}$/), command: z.string().min(1).max(200).optional(), args: z.array(z.string().max(500)).max(40).optional(), env: z.record(z.string().max(100), z.string().max(4096)).optional() }),
   'connectors/remove': z.object({ name: z.string().min(1).max(40) }),
@@ -92,7 +96,7 @@ const paramSchemas: { [M in MethodName]: z.ZodType<Methods[M]['params']> } = {
   'search/getConfig': z.object({}).strict() as z.ZodType<Record<string, never>>,
   'search/setKey': z.object({ apiKey: z.string().max(4096).nullable() }),
   'settings/get': z.object({}).strict() as z.ZodType<Record<string, never>>,
-  'settings/set': z.object({ fullAccessNoConfirm: z.boolean().optional(), hiddenWorkspaces: z.array(z.string().max(4096)).max(500).optional(), memoryEnabled: z.boolean().optional(), spendLimit: z.number().positive().max(1e9).nullable().optional() }).strict(),
+  'settings/set': z.object({ fullAccessNoConfirm: z.boolean().optional(), hiddenWorkspaces: z.array(z.string().max(4096)).max(500).optional(), memoryEnabled: z.boolean().optional(), spendLimit: z.number().positive().max(1e9).nullable().optional(), projects: z.array(z.string().max(4096)).max(500).optional() }).strict(),
   'session/open': z.object({ sessionId }),
   'session/send': z.object({ sessionId, text: z.string().min(1) }),
   'session/cancel': z.object({ sessionId }),
@@ -244,6 +248,14 @@ export async function startWebServer(options: WebServerOptions): Promise<WebServ
         return hub.exportMemories()
       case 'search/sessions':
         return hub.searchSessions((params as Methods['search/sessions']['params']).query)
+      case 'assistant/main':
+        return hub.main()
+      case 'assistant/segments':
+        return hub.mainSegments()
+      case 'assistant/roll':
+        return hub.rollMain((params as Methods['assistant/roll']['params']).sessionId)
+      case 'session/history':
+        return hub.history((params as Methods['session/history']['params']).sessionId)
       case 'connectors/list':
         return { catalog: CONNECTOR_CATALOG, installed: connectors().list() }
       case 'connectors/install': {

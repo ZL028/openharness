@@ -13,6 +13,7 @@ import type {
   ProfileName,
   SessionHitView,
   CheckpointView,
+  SessionHistoryView,
   GitChangesView,
   ModelSelectionView,
   NotificationName,
@@ -95,7 +96,7 @@ export class SessionHub {
       .map((s) => ({ ...s, running: this.#live.get(s.id)?.runtime.agent.running ?? false }))
   }
 
-  async create(params: { cwd?: string; mode?: PermissionModeName; plan?: boolean; model?: ModelSelectionView; profile?: ProfileName; incognito?: boolean }): Promise<SessionOpened> {
+  async create(params: { cwd?: string; mode?: PermissionModeName; plan?: boolean; model?: ModelSelectionView; profile?: ProfileName; incognito?: boolean; thread?: 'main'; previous?: string }): Promise<SessionOpened> {
     const cwd = resolve(params.cwd?.trim() || this.#config.cwd)
     if (params.profile !== 'assistant' && (!existsSync(cwd) || !statSync(cwd).isDirectory())) throw new HubError(`目录不存在：${cwd}`, 'invalid')
     let live: LiveSession
@@ -103,6 +104,8 @@ export class SessionHub {
       live = await this.#start({ ...this.#config, cwd, mode: params.mode ?? this.#config.mode, plan: false }, undefined, params.model, {
         ...(params.profile ? { profile: params.profile } : {}),
         ...(params.incognito ? { incognito: true } : {}),
+        ...(params.thread ? { thread: params.thread } : {}),
+        ...(params.previous ? { previous: params.previous } : {}),
       })
     } catch (error) {
       throw new HubError(error instanceof Error ? error.message : String(error), 'invalid')
@@ -110,6 +113,65 @@ export class SessionHub {
     if (params.plan) live.runtime.agent.setPlanMode(true)
     this.#broadcast('session/listChanged', {})
     return this.#opened(live)
+  }
+
+  /** Segments of the assistant's single main conversation, oldest first. */
+  mainSegments(): SessionSummaryView[] {
+    return this.list()
+      .filter((s) => s.thread === 'main')
+      .toSorted((a, b) => a.createdAt.localeCompare(b.createdAt))
+  }
+
+  /** The current (newest) segment of the main conversation, created on first use. */
+  async main(): Promise<SessionOpened> {
+    const segments = this.mainSegments()
+    const tip = segments.findLast((s) => !segments.some((o) => o.previous === s.id))
+    return tip ? this.open(tip.id) : this.create({ profile: 'assistant', thread: 'main' })
+  }
+
+  /** A main-conversation segment is full when it was compacted and is still over 60% of the window. */
+  #shouldRoll(live: LiveSession): boolean {
+    const { session, agent, selection } = live.runtime
+    if (session.meta.thread !== 'main' || !session.events.some((e) => e.type === 'compaction')) return false
+    return agent.contextTokens() > this.registry.contextWindow(selection) * 0.6
+  }
+
+  /**
+   * Continues the main conversation in a fresh segment: same thread, a recap of the previous segment
+   * as the first system note (memories carry over through recall). The old runtime is released.
+   */
+  async rollMain(sessionId: string): Promise<SessionOpened> {
+    const live = await this.#ensure(sessionId)
+    const previous = live.runtime.session
+    if (previous.meta.thread !== 'main') throw new HubError('只有助手主对话可以换段', 'invalid')
+    if (live.runtime.agent.running) throw new HubError('正在执行，稍后再试', 'conflict')
+    const compaction = previous.events.findLast((e) => e.type === 'compaction')
+    const recap = (compaction?.type === 'compaction' ? compaction.summary : '') || memoryStore().summary(sessionId) || ''
+    const opened = await this.create({ profile: 'assistant', thread: 'main', previous: sessionId })
+    const next = this.#live.get(opened.sessionId)
+    next?.runtime.session.append({
+      type: 'user_message',
+      source: 'system',
+      content: [
+        {
+          type: 'text',
+          text: `<conversation-continued>\nThis is the same ongoing conversation with the user, continued in a fresh context window. Carry on naturally; do not mention the switch. What came before:\n${recap || '(no recap available; rely on long-term memory)'}\n</conversation-continued>`,
+        },
+      ],
+    })
+    this.#broadcast('assistant/rolled', { from: sessionId, to: opened.sessionId })
+    await live.runtime.close()
+    this.#live.delete(sessionId)
+    return opened
+  }
+
+  /** Read-only history of a session straight from its log (no runtime, no MCP servers started). */
+  history(sessionId: string): SessionHistoryView {
+    const summary = sessionStore().list().find((s) => s.id === sessionId)
+    if (!summary) throw new HubError(`会话不存在：${sessionId}`, 'not_found')
+    const live = this.#live.get(sessionId)
+    const events = live ? live.runtime.session.events : sessionStore().load(sessionId)
+    return { sessionId, title: summary.title, createdAt: summary.createdAt, updatedAt: summary.updatedAt, snapshot: snapshotEvents(events, () => '') }
   }
 
   async open(sessionId: string): Promise<SessionOpened> {
@@ -128,10 +190,17 @@ export class SessionHub {
     live.controller = controller
     live.turnEvents = []
     this.#event(sessionId, { type: 'user_message', text, source: 'user' })
+    let roll = false
     live.turn = agent
       .runTurn(text, { signal: controller.signal })
-      .then((result) => {
-        if (result.reason === 'completed') void this.#remember(sessionId, live, text, result.text)
+      .then(async (result) => {
+        if (result.reason !== 'completed') return
+        const remembered = this.#remember(sessionId, live, text, result.text)
+        if (this.#shouldRoll(live)) {
+          // Memories from this segment must be saved before the next one starts recalling.
+          await remembered
+          roll = true
+        }
       })
       .catch(() => undefined)
       .finally(() => {
@@ -140,6 +209,7 @@ export class SessionHub {
         this.#index(sessionId, live.runtime.session.events)
         this.#status(sessionId)
         this.#broadcast('session/listChanged', {})
+        if (roll) void this.rollMain(sessionId).catch(() => undefined)
       })
     this.#status(sessionId)
     return { steered: false }
@@ -421,7 +491,7 @@ export class SessionHub {
     return promise
   }
 
-  async #start(config: RunConfig, resume?: string, selection?: ModelSelectionView, extra: { profile?: ProfileName; incognito?: boolean } = {}): Promise<LiveSession> {
+  async #start(config: RunConfig, resume?: string, selection?: ModelSelectionView, extra: { profile?: ProfileName; incognito?: boolean; thread?: 'main'; previous?: string } = {}): Promise<LiveSession> {
     let sessionId = resume ?? ''
     const runtime = await createRuntime({
       config,
@@ -466,6 +536,7 @@ export class SessionHub {
       title: sessionTitle(session.events),
       profile: session.meta.profile ?? 'engineering',
       incognito: !!session.meta.incognito,
+      ...(session.meta.thread ? { thread: session.meta.thread } : {}),
       status: this.#statusOf(live),
       snapshot,
       pending: [...this.#pending.values()].map((p) => p.request).filter((r) => r.sessionId === id),

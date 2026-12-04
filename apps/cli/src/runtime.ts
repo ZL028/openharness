@@ -42,6 +42,9 @@ export interface RuntimeOptions {
   profile?: 'engineering' | 'assistant'
   /** New sessions only: keep this session out of long-term memory. */
   incognito?: boolean
+  /** New sessions only: a segment of the assistant's main conversation, continuing `previous`. */
+  thread?: 'main'
+  previous?: string
   /** Long-term memory store (defaults to ~/.openharness/memory.db; tests pass their own or null). */
   memory?: MemoryStore | null
   /** Skip MCP servers (tests). */
@@ -128,7 +131,7 @@ export async function createRuntime(options: RuntimeOptions): Promise<Runtime> {
     resumed = true
   } else {
     const profile = options.profile ?? 'engineering'
-    session = Session.create({ cwd: profile === 'assistant' ? assistantHome() : config.cwd, store, profile, ...(options.incognito ? { incognito: true } : {}) })
+    session = Session.create({ cwd: profile === 'assistant' ? assistantHome() : config.cwd, store, profile, ...(options.incognito ? { incognito: true } : {}), ...(options.thread ? { thread: options.thread } : {}), ...(options.previous ? { previous: options.previous } : {}) })
   }
   const profile = session.meta.profile ?? 'engineering'
   const memory = options.memory === null || session.meta.incognito || !readSettings().memoryEnabled ? null : (options.memory ?? memoryStore())

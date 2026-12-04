@@ -58,6 +58,19 @@ export interface SessionSummaryView {
   running: boolean
   pinned: boolean
   profile: ProfileName
+  /** main: a segment of the assistant's continuous conversation (not listed as a session). */
+  thread?: 'main'
+  previous?: string
+  incognito?: boolean
+}
+
+/** A session's history read straight from its log, for rendering older segments read-only. */
+export interface SessionHistoryView {
+  sessionId: string
+  title: string
+  createdAt: string
+  updatedAt: string
+  snapshot: WireEvent[]
 }
 
 export interface DirListing {
@@ -105,6 +118,7 @@ export interface SessionOpened {
   title: string
   profile: ProfileName
   incognito: boolean
+  thread?: 'main'
   status: SessionStatus
   /** The session's history as events; fold them with `applyEvent` exactly like live ones. */
   snapshot: WireEvent[]
@@ -136,13 +150,15 @@ export interface McpServerView {
  * Bumped whenever methods or payloads change. The client compares it with the server's so a
  * stale server (started before an update) shows a restart hint instead of failing calls.
  */
-export const PROTOCOL_VERSION = 7
+export const PROTOCOL_VERSION = 8
 
 export interface AppSettingsView {
   fullAccessNoConfirm: boolean
   hiddenWorkspaces: string[]
   memoryEnabled: boolean
   spendLimit: number | null
+  /** Engineering project folders added by the user (sessions are grouped by folder). */
+  projects: string[]
 }
 
 export interface ServerInfo {

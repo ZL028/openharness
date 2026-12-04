@@ -12,9 +12,11 @@ export interface AppSettings {
   memoryEnabled: boolean
   /** Largest amount (in the user's currency) one sensitive action may involve; null = no limit, still always asks. */
   spendLimit: number | null
+  /** Engineering project folders the user added (projects also come from existing sessions' folders). */
+  projects: string[]
 }
 
-const DEFAULTS: AppSettings = { fullAccessNoConfirm: false, hiddenWorkspaces: [], memoryEnabled: true, spendLimit: null }
+const DEFAULTS: AppSettings = { fullAccessNoConfirm: false, hiddenWorkspaces: [], memoryEnabled: true, spendLimit: null, projects: [] }
 
 let cache: { file: string; mtimeMs: number; value: AppSettings } | undefined
 
