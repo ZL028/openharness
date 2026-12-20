@@ -6,6 +6,20 @@
 
 > 状态：P4（智能体内核 + 命令行 + Web 界面 + 浏览器与 Windows 桌面操作 + 程序化工具调用 / 长任务 / 后台任务 / 统计）。
 
+## 演示
+
+| 助手模式 | 工程模式 |
+|---|---|
+| ![助手模式：调用天气工具并给出穿衣建议](docs/screenshots/assistant.png) | ![工程模式：读出失败的测试并修复实现](docs/screenshots/engineering.png) |
+
+| 权限确认 | 检查点与撤销 |
+|---|---|
+| ![运行命令前需要确认](docs/screenshots/approval.png) | ![改动面板与按轮撤销](docs/screenshots/changes.png) |
+
+[90 秒演示视频](docs/OpenHarness-demo.mp4)（工程任务、权限审批、助手查询和会话统计；[字幕](docs/OpenHarness-demo.srt)）
+
+相关项目：[MiniRAG](https://github.com/ZL028/mini-rag-demo) —— 本地中文 RAG 知识库问答 Demo。
+
 ## 特性
 
 - **程序化工具调用 `run_code`**：模型写一段 JavaScript，在一次调用里循环、串联多个工具（如 glob 后逐个 read 再汇总），中间结果不进上下文。程序在开启 Node 权限模型（`--permission`）的独立子进程中运行，无法直接读写文件或启动进程；所有副作用都经过工具管线和审批。实测一个程序完成 43 次工具调用，只消耗约 1.5 万输入 token。
@@ -194,7 +208,7 @@ pnpm dev:web
 - [x] P2 Web 界面（WebSocket + JSON-RPC，React 19）
 - [x] P3 浏览器（Playwright MCP）与 Windows 桌面操作
 - [x] P4 `run_code`、长任务外层循环、后台任务、会话统计（定时任务与 OpenTelemetry 导出待做）
-- [x] P5 Electron 桌面版、设计文档、CI（演示视频待录制）
+- [x] P5 Electron 桌面版、设计文档、CI（演示视频见 docs/OpenHarness-demo.mp4）
 - [x] P6 助手 / 工程两种模式、长期记忆、会话内容搜索
 - [x] P7 通用助手：免 Key 工具、自学技能库、敏感操作统一确认、连接器、定位
 - [x] P8 提醒与定时任务、系统通知、托盘与全局快捷键；检查点、撤销与改动面板
